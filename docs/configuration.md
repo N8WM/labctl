@@ -1,13 +1,19 @@
-# Configure the inventory
+# Configure the inventory and enroll a guest
 
-Edit `/etc/labctl/inventory.toml` as root on the Proxmox host. The host is
+Run the Labctl commands on the **Proxmox host** as root. Install the guest
+scripts **inside the guest**. Start with one running guest and review its
+backup and recovery procedure before allowing updates.
+
+Edit `/etc/labctl/inventory.toml`. The host is
 implicit. Add one `[[guest]]` table per container or VM in the order you
 want guests updated. Keep at least one entry. A disabled example is enough
 for host-only maintenance.
 
 ## Choose a transport
 
-These examples start disabled. Use the exact Proxmox name and numeric ID.
+Replace the disabled example with the entry for your guest.
+Use the exact Proxmox name and numeric ID. Keep the entry disabled until
+you have prepared the guest.
 For a VM choose either SSH or the QEMU Guest Agent (QGA).
 
 ```toml
@@ -47,9 +53,42 @@ Omitting `enabled` enables the entry. Set it to `false` to exclude a guest
 even when running. Labctl skips stopped guests during maintenance. Startup
 checks separately report a missing guest expected to start at boot.
 
-Run `labctl list` to check the file, then [prepare guest access](guest-setup.md)
+Run `labctl list` to check the file, then [prepare guest access](#prepare-the-guest)
 before enabling an entry. Keep private inventory and mirrors outside the
 Labctl source tree.
+
+## Prepare the guest
+
+Review what the wrapper does when called without arguments. It must be safe
+to run unattended after approval, signal failures with a nonzero exit and
+avoid printing credentials. Running it directly can change the guest.
+For a non-root VM account, check that the required operations work via
+noninteractive sudo. Limit permissions to the reviewed commands.
+
+Install and review `/usr/local/bin/update` inside the guest. This executable
+defines what gets updated, including any application or container work.
+Labctl leaves guest scripts and access permissions to the operator.
+For service checks, add [`/usr/local/bin/health`](health.md#guest-health).
+Without it, a `basic` result confirms access and update prerequisites only.
+
+## Verify access
+
+Set `enabled = true` when ready. Substitute your guest’s name for `web`.
+
+```sh
+labctl list
+labctl plan web
+labctl health web -v
+labctl plan web --packages
+```
+
+Plain `plan` checks eligibility using Proxmox inventory. `--packages`
+contacts eligible targets and simulates APT with cached indexes. It
+doesn’t run the guest updater. A preview of zero packages can still
+mean application updates are pending.
+
+The real update can refresh APT indexes before confirmation.
+See [maintenance](usage.md) for the full workflow.
 
 ## Describe planned work
 
@@ -70,7 +109,7 @@ digests on the guest. A change requires review before refreshing the digest.
 Remove the optional table to return to basic checks. Do not edit a wrapper
 while checking it. The digest guard assumes a trusted guest.
 
-Use `prepare_sha256` only after [enrolling a compatible wrapper](guest-setup.md#guest-apt-preparation).
+Use `prepare_sha256` only after [enrolling a compatible wrapper](#guest-apt-preparation).
 If both digests are present, `prepare_sha256` must equal `check_files.update`.
 Place all guest-level settings before the `[guest.check_files]` table.
 
@@ -96,3 +135,82 @@ rejected. Loss of shared Proxmox inventory, history write failures and
 cancellation prevent new groups from starting.
 
 See [reboot review](recovery.md#optional-reboot-review) for the checks before and after restart.
+
+## Guest APT preparation
+
+Use fresh preparation when you need current package counts before confirming an update.
+Neither `labctl plan` nor `labctl plan web --packages` refreshes indexes or consumes receipts.
+
+### Two paths
+
+- Existing wrappers use an advisory cached simulation before the prompt and
+  their normal strict refresh after confirmation. Missing cached estimates
+  cannot silently turn into zero packages.
+- Fresh preparation is opt-in through `prepare_sha256` on the inventory entry.
+  Use the lowercase SHA-256 of a reviewed prepared wrapper. Keep it equal to
+  the wrapper digest in check_files if present. Never set it on an old wrapper.
+  The host checks eligibility under the maintenance lock and calls a dedicated
+  helper with the expected digest. Only preparation refreshes the indexes.
+  The host releases the lock while waiting for the operator. Preflight,
+  final identity checks, guest locking, package audit, cleanup and application
+  stages remain in the normal execution path.
+
+The helper verifies the installed wrapper, requires a strict successful refresh,
+simulates using the same guest APT policy as the cached preview and returns a
+random one-use receipt. The host keeps the receipt in memory. The guest keeps
+only its hash and input fingerprints in a private directory under /run.
+Each subsequent preparation invalidates the previous receipt, even if refresh
+fails. Cancelled attempts retain at most one unusable record until replacement
+or reboot. Never copy a receipt into a command or a log.
+
+Immediately before dispatch the host checks the wrapper digest again inside
+the guest. The wrapper consumes the receipt inside its normal maintenance lock.
+Changes in tracked file identity, timestamps or sizes stop the update. Tracked
+paths cover the standard Debian/Ubuntu APT configuration and index locations,
+dpkg status and updates, extended states, machine and boot marker metadata,
+the wrapper and both helper files. A changed or missing receipt requires a
+new run and confirmation. No time window, fallback dispatch or automatic retry.
+
+The metadata check assumes trusted administrators and standard paths. It is
+not a guarantee against concurrent changes after verification. APT simulations
+do not reserve packages. Avoid competing package maintenance and do not rely on
+a long-detached preview for current repository contents. Review nonstandard
+paths, symlinks and custom APT settings separately before enrollment.
+
+### Enrollment and rollback
+
+1. Back up the installed wrapper, permissions, guest helpers and host inventory.
+   Verify the guest copy against the reviewed source. Work on one guest at a
+   time. The guest remains authoritative.
+2. Install guest_prepare.py as a root-owned executable and apt_probe.py as
+   root-owned source in /usr/local/lib/homelab-updater. Keep the directory
+   and files non-writable by non-root users. Use the normal transport identity.
+   Confirm any necessary sudo permissions separately. Never grant generic
+   shell or Python sudo access. The helper only accepts prepare with the
+   approved digest or consume inside the privileged wrapper.
+3. Incorporate updater/guest/refresh.sh at the existing strict refresh step.
+   Preserve argument forwarding through re-exec and handle --prepared in
+   option parsing without entering check-only mode. Keep standalone operation
+   independent of the helper. Verify syntax, the wrapper digest and lock
+   behavior. Check service-specific validation and failure handling.
+4. Verify the installed contents before enrolling the reviewed digest.
+   During an approved maintenance window, inspect the fresh preview and
+   decline confirmation to test preparation without running the upgrade.
+5. To roll back with no active run, remove enrollment, restore original
+   wrapper bytes and modes and restore any prior helper files. Remove only
+   newly introduced helper and runtime files. Recheck the inventory and
+   guest mirror. APT indexes refreshed during preview can remain in place.
+
+### VM access review
+
+Allow only the reviewed helper and exact wrapper arguments needed by the
+configured account. Review sudo policy and inventory digests together when
+the wrapper changes. Preserve restrictive ownership and validate with visudo.
+VM wrappers read one line on stdin with a timeout when invoked with the
+single --prepared option. This keeps the receipt out of sudo command arguments.
+Transport process arguments can still contain the ephemeral value. Treat
+process inspection and system logs as sensitive. The wrapper validates the
+format before work and consumes the proof under the existing guest lock.
+No arguments still perform a strict refresh. --check-only stays separate.
+Use sudo -n -l to check argument permissions. Never probe an unverified wrapper
+by invoking it with prepared arguments.

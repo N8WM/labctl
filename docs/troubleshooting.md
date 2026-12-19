@@ -20,7 +20,7 @@ a remote job might still be running.
 Compare `labctl list` with `labctl plan`. Check the inventory name, VMID,
 transport and owning node. Disabled and stopped guests are skipped. For a
 blocked guest, check Proxmox locks, template status and access before running
-`labctl health web -v`. See [guest setup](guest-setup.md).
+`labctl health web -v`. See [guest setup](configuration.md#verify-access).
 
 ## Package estimate missing or changed
 

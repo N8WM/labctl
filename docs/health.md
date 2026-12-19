@@ -2,7 +2,7 @@
 
 Run a single check on demand from the Proxmox host. Manual checks do not
 send mail. To investigate startup or post-update failures, see
-[automatic checks and recovery](recovery.md).
+[reboot recovery](recovery.md) or [post-update health](#post-update-health).
 
 ```sh
 labctl health
@@ -125,6 +125,57 @@ Use `labctl health web` to check preflight and guest health.
 The standalone update command on a guest is unchanged. Reboot eligibility
 still requires explicit reboot = "serial" or "parallel" in the inventory
 and successful service checks. A new script cannot authorize a reboot.
+
+## Post-update health
+
+Host-only, single guest and batch updates check service health
+after reboot decisions. The HEALTH dashboard runs up to four checks at
+once under the maintenance lock. It reuses the health scripts and skips
+updater preflight. Guest identity and running state are checked against
+one fresh Proxmox inventory snapshot per round before connecting.
+
+- Include dispatched updates with a confirmed exit, even if the update
+  failed. Exclude parked targets, skipped jobs and preflight failures.
+- Check guests whose reboot was declined or deferred. Dispatched guest
+  reboots already have a recovery verdict and alert path. Reuse those
+  results, including unresolved outcomes, without another probe or email.
+- A requested or uncertain host reboot ends this workflow. After a host
+  restart the startup service checks guests expected to start at boot.
+  Interrupted batches and unknown update completion also stop scheduling.
+- A guest without a configured health script can be reachable only.
+  Missing expected scripts, failed checks and unknown outcomes require
+  attention if unresolved after [automatic retries](#automatic-health-retries).
+
+The terminal shows totals and exceptions. `labctl history` keeps the
+original update exit and a separate health status. History JSON includes
+`post_health` with the round count, timestamp, detail and final service receipt when available.
+A failed or unverifiable check adds a warning, returns nonzero and triggers
+one consolidated post-update email using the shared layout. Reboot failures
+are reported separately. Manual health commands never send these emails.
+
+## Automatic health retries
+
+Host startup, guest reboot recovery and post-update health use the timing
+policy in `updater/backoff.py`. The first check starts immediately once
+monitoring begins. After an unsuccessful attempt, wait 5, 10, 20, then
+30 seconds between attempts. The delay stays at 30 seconds. Probe time
+counts toward the five-minute window. Only observations repeat. Labctl
+never repeats an update, reboot request or repair.
+
+- [Host startup](recovery.md#guest-checks-after-proxmox-starts) schedules guests independently within a shared
+  deadline and stops outstanding probe workers at the deadline.
+- Each dispatched guest reboot has its own window. A verified boot ID
+  remains evidence if a later service check times out. Existing terminal
+  results such as a confirmed wrong kernel or a remaining reboot flag
+  still end recovery immediately.
+- Post-update health shares one deadline across the batch. Each round
+  waits for its checks to finish and retries only unresolved targets.
+  Successful and reachable-only targets leave the queue. Unsafe scripts
+  and identity mismatches stop further probes of that target.
+- Guest recovery and post-update probes already in flight can finish
+  after the deadline. Only final unresolved issues trigger notifications.
+  Manual `labctl health`, direct health scripts and `postboot --check`
+  run once per target and never send mail.
 
 ## Version control and rollback
 

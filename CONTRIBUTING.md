@@ -24,7 +24,7 @@ machine. Avoid testing changes against live guests.
 ## Make a change
 
 - Read the [architecture](docs/development/architecture.md) and
-  [transport guide](docs/development/transports.md) for execution rules.
+  [transport adapters](docs/development/architecture.md#transport-adapters) for execution rules.
 - Keep site files, credentials, hostnames and raw logs private. Use synthetic
   examples and check your Git author and email before pushing.
 - Include regression tests for behavior changes. Follow the [testing guide](docs/development/testing.md)
