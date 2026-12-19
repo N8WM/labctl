@@ -91,7 +91,9 @@ sys.exit(sessions.worker(None, *sys.argv[1:]))
                 try:
                     os.environ["TERM"] = "xterm"
                     guests = [inventory.Guest(n, i, "lxc") for i,n in enumerate(("demo","other"),900)]
-                    rc = sessions.attach() if attach else sessions.start(work, guests, *targets)
+                    args = ["attach"] if attach else ["update", *targets]
+                    with patch.object(inventory, "load", return_value=guests):
+                        rc = cli.main(work, args)
                     os._exit(rc)
                 except BaseException:
                     os._exit(99)
