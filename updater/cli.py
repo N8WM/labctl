@@ -226,5 +226,7 @@ def execute(root, opt, managed):
         return int(not complete or bool(report["error"]) or any(
             row["status"] in ("unknown", "mismatch", "blocked", "failed") for row in report["items"]))
     except (OSError, ValueError, subprocess.SubprocessError) as error:
+        if isinstance(error, BrokenPipeError) and not sys.stdout.isatty():
+            raise  # The CLI entry point handles closed output pipes and final flushes.
         print(f"Updater error: {error}", file=sys.stderr)
         return 2

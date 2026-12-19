@@ -31,6 +31,22 @@ Check for an existing session first. A new update command rejoins it without
 adding targets. Check the [health results](health.md#post-update-health) and [pending work](reports.md)
 before deciding whether to proceed.
 
+## Redirect output
+
+Save a report with `labctl health --json > health.json` or pipe it to
+another command. Redirected reports omit colors and live dashboard frames.
+Diagnostics go to standard error. Check the exit status even when the JSON
+is valid. A report can include failed checks.
+
+If a reader such as `head` closes its pipe early and Labctl detects the
+closed pipe, Labctl exits quietly with status 141. With `pipefail` enabled,
+the shell can report this status even when the reader succeeded.
+
+`labctl update` and `labctl attach` require terminal input and output.
+Piping `yes` into an update cannot approve it. Use `labctl status --json`
+to observe a managed run. Closing that reader leaves the run alone.
+Rejoin with `labctl attach` to see the result.
+
 ## Single-guest maintenance
 
 On Proxmox, preview `labctl plan web` and review the guest

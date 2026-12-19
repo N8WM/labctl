@@ -1,5 +1,6 @@
 #!/usr/bin/python3 -IB
 """Labctl entry point. Shows help by default."""
+import os
 from pathlib import Path
 import sys
 
@@ -7,4 +8,15 @@ root = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(root))
 from updater.cli import main
 
-sys.exit(main(root))
+try:
+    try:
+        result = main(root)
+    finally:
+        # argparse exits directly after printing help.
+        sys.stdout.flush()
+except BrokenPipeError:
+    # Prevent a second flush of buffered output at interpreter shutdown.
+    with open(os.devnull, "wb") as sink:
+        os.dup2(sink.fileno(), sys.stdout.fileno())
+    result = 141
+sys.exit(result)
