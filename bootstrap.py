@@ -210,13 +210,14 @@ def preflight():
 
 def previous_release(tag, commit):
     previous = CURRENT.resolve(strict=True) if CURRENT.is_symlink() else None
+    installed = None
     if previous and tag and (previous/"VERSION").is_file():
         installed = (previous/"VERSION").read_text().strip()
         if version(tag) < version(installed):
             raise ValueError("Refusing downgrade. Use local rollback.")
         if installed == tag and previous.name != commit:
             raise ValueError("Installed release tag now points to a different commit")
-    return previous
+    return previous, installed
 
 
 def confirm(action, label, with_gh, dry_run):
@@ -300,7 +301,7 @@ def receive(stream, description):
             if tag is not None:
                 validate_repo(plan["repo"])
                 version(tag)
-            previous = previous_release(tag, commit)
+            previous, _ = previous_release(tag, commit)
             archive, bundle = files(work, tag, data, proof)
             if tag:
                 repo = plan["repo"]
@@ -345,10 +346,18 @@ def update(args, *, initial=False, local=False):
             validate_repo(repo)
             tag = release_tag(repo, args.tag)
             commit = revision(repo, tag, env)
-            with_gh = not gh_ready()
             label = f"{repo} {tag} ({commit[:12]})"
-        previous = None if user else previous_release(tag, commit)
+        previous = installed = None
+        if not user or (tag and not initial):
+            previous, installed = previous_release(tag, commit)
         if tag:
+            if not initial and installed == tag:
+                # previous_release already checked the release directory against the tag commit.
+                if (previous/"REVISION").read_text().strip() != commit:
+                    raise ValueError("Invalid installed release revision")
+                print("  Up to date.")
+                return 0
+            with_gh = not gh_ready()
             print("Checking release provenance...", flush=True)
             base = f"https://github.com/{repo}/releases/download/{tag}/labctl-{tag}.tar.gz"
             data = fetch(base, 16*MIB)
