@@ -195,6 +195,81 @@ class Attestations(unittest.TestCase):
     def invoke(self, *extra):
         return cli.main(ROOT, ["self", "update", "--dry-run", "--repo", "owner/project", *extra])
 
+    def installed(self, tag="v1.2.3"):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        release = root/"releases"/self.commit
+        release.mkdir(parents=True)
+        (release/"VERSION").write_text(tag)
+        (release/"REVISION").write_text(self.commit+"\n")
+        (root/"current").symlink_to(release)
+        self.enterContext(patch.object(b, "CURRENT", root/"current"))
+        return release.resolve()
+
+    def test_current_release_skips_all_install_work(self):
+        release = self.installed()
+        rollback = release.parent.parent/"previous"
+        rollback.symlink_to(release.parent/("b"*40))
+        target = rollback.readlink()
+        for dry in ([], ["--dry-run"]):
+            for tag in ([], ["--tag", "v1.2.3"]):
+                with self.subTest(dry=dry, tag=tag), patch.object(
+                        sys, "stdout", new_callable=io.StringIO) as out, patch.object(
+                        b, "confirm", side_effect=AssertionError), patch.object(
+                        b, "gh_ready", side_effect=AssertionError):
+                    self.fetch.reset_mock()
+                    self.resolve.reset_mock()
+                    self.fetch.side_effect = [self.release]
+                    self.assertEqual(cli.main(ROOT, ["self", "update", *dry, *tag]), 0)
+                    self.assertIn("Up to date", out.getvalue())
+                    self.fetch.assert_called_once()
+                    endpoint = "tags/v1.2.3" if tag else "latest"
+                    self.assertTrue(self.fetch.call_args.args[0].endswith("/releases/"+endpoint))
+                    self.resolve.assert_called_once()
+                    self.assertEqual(rollback.readlink(), target)
+        self.verify.assert_not_called()
+        self.stage.assert_not_called()
+
+    def test_current_user_preview_skips_verification(self):
+        self.installed()
+        self.fetch.side_effect = [self.release]
+        with patch.object(os, "geteuid", return_value=1000):
+            self.assertEqual(self.invoke(), 0)
+        self.fetch.assert_called_once()
+        self.verify.assert_not_called()
+        self.stage.assert_not_called()
+
+    def test_current_version_requires_successful_lookup(self):
+        self.installed()
+        self.fetch.side_effect = [OSError("offline"), self.release]
+        self.resolve.side_effect = ValueError("Cannot resolve release tag")
+        with patch.object(sys, "stdout", new_callable=io.StringIO) as out:
+            self.assertEqual(self.invoke(), 2)
+            self.assertEqual(self.invoke(), 2)
+            self.assertNotIn("Up to date", out.getvalue())
+        self.stage.assert_not_called()
+
+    def test_inconsistent_revision_is_not_current(self):
+        (self.installed()/"REVISION").write_text("b"*40)
+        self.fetch.side_effect = [self.release]
+        self.assertEqual(self.invoke(), 2)
+        self.stage.assert_not_called()
+
+    def test_newer_release_still_verifies_and_stages(self):
+        previous = self.installed("v1.2.2")
+        self.resolve.return_value = "c"*40
+        with patch.object(b, "confirm", return_value=True):
+            self.assertEqual(cli.main(ROOT, ["self", "update"]), 0)
+        self.verify.assert_called_once()
+        self.stage.assert_called_once()
+        self.assertEqual(self.stage.call_args.args[1:], ("c"*40, previous, []))
+
+    def test_initial_setup_still_runs_for_current_release(self):
+        self.installed()
+        with patch.object(sys, "argv", ["bootstrap.py", "--dry-run"]):
+            self.assertEqual(b.entry(), 0)
+        self.verify.assert_called_once()
+        self.stage.assert_called_once()
+
     def test_verified_dry_run(self):
         self.assertEqual(self.invoke("--tag", "v1.2.3"), 0)
         self.assertTrue(self.fetch.call_args_list[0].args[0].endswith("/releases/tags/v1.2.3"))

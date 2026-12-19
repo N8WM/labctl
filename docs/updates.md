@@ -10,8 +10,9 @@ labctl self version
 labctl self check
 ```
 
-If you are up to date, stop here. An explicit update can still download
-and validate the installed version.
+When the selected tag and commit match the installed release, both
+`labctl self update` and `labctl self update --dry-run` report `Up to date`
+and exit successfully without downloading assets or changing the rollback target.
 
 ## Preview and install
 
