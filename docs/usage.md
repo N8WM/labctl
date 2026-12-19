@@ -1,7 +1,7 @@
 # Run maintenance
 
 Use a root shell on the Proxmox host. For a new installation, first
-[configure the inventory](configuration.md) and [enroll a guest](guest-setup.md).
+[configure the inventory and enroll a guest](configuration.md).
 
 | Scope | Read-only preview | Interactive update |
 | --- | --- | --- |
@@ -28,7 +28,7 @@ labctl pending web
 ```
 
 Check for an existing session first. A new update command rejoins it without
-adding targets. Check the [health results](health.md) and [pending work](reports.md)
+adding targets. Check the [health results](health.md#post-update-health) and [pending work](reports.md)
 before deciding whether to proceed.
 
 ## Single-guest maintenance
@@ -97,7 +97,7 @@ The default for existing wrappers is a cached estimate. An unavailable estimate
 is explicitly marked and the ordinary guest refresh still runs after confirmation.
 No package count can suppress backups, Docker pulls or service checks.
 
-Guests explicitly enrolled for [fresh preparation](guest-setup.md#guest-apt-preparation) instead
+Guests explicitly enrolled for [fresh preparation](configuration.md#guest-apt-preparation) instead
 refresh indexes and simulate before the prompt. Cancellation leaves the refreshed
 indexes in place. A failed preparation blocks dispatch. A stale confirmation
 requires a new run. Never send preparation flags to an unreviewed wrapper.

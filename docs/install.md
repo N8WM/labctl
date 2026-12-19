@@ -184,6 +184,6 @@ files. Inspect `dpkg --audit` if package installation was interrupted.
 
 ## Next steps
 
-Run `labctl self version` to check the installed revision. Review the
-[inventory](configuration.md), then [enroll one guest](guest-setup.md).
+Run `labctl self version` to check the installed revision.
+[Configure the inventory and enroll one guest](configuration.md).
 The example remains disabled until you configure it.
