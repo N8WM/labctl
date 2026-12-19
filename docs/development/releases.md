@@ -30,9 +30,8 @@ The direct `./install.sh` workflow still requires a clean Git checkout.
 
 Review changes since the previous release, including workflows, tests and
 examples. Set `VERSION` to the stable version including its leading `v`.
-Merge that change through a pull request before tagging the release.
-Merge the version change through a pull request. Start from the reviewed
-commit on `main` after CI passes.
+Merge the version change through a pull request. After CI passes, use
+the reviewed commit on `main` for the release build and tag.
 Run the portable build and test installation and rollback on a disposable
 host. Inspect the exported files for secrets and deployment details.
 
