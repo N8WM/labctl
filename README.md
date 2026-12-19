@@ -20,11 +20,12 @@ see the [installation guide](docs/install.md).
 Edit `/etc/labctl/inventory.toml` as root. Replace the disabled example
 with a guest’s Proxmox name, ID and connection method. Install
 `/usr/local/bin/update` inside the guest before enabling it.
-See [guest setup](docs/install.md#guest-setup) for an example.
+See [guest setup](docs/guest-setup.md) for an example.
 
 ## Run
 
-Start with one guest. Replace `web` with its inventory name.
+Run maintenance as root on the Proxmox host. Replace `web` with your guest’s
+name. The first two commands inspect it. The third starts an interactive update.
 
 ```sh
 labctl plan web --packages
@@ -43,8 +44,13 @@ Reboots require separate confirmation.
 | Rejoin a maintenance session | `labctl attach` |
 | Review results | `labctl history` |
 
-Run `labctl` for help. See [maintenance](docs/PREVIEW.md),
-[health checks](docs/BOOT.md#guest-health) and [updating Labctl](docs/RELEASES.md#managing-labctl-itself).
+Run `labctl` for help. See the [operator guide](docs/usage.md),
+[troubleshooting](docs/troubleshooting.md) or [updating Labctl](docs/updates.md).
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development and testing.
+[GitHub Issues](https://github.com/N8WM/labctl/issues) tracks the public backlog.
 
 ## License
 

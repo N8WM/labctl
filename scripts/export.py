@@ -11,7 +11,7 @@ import tarfile
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-PATHS = (".gitignore", "LICENSE", "README.md", "install.sh", "bootstrap.py", "bin", "docs", "examples",
+PATHS = (".gitignore", "LICENSE", "README.md", "CONTRIBUTING.md", "install.sh", "bootstrap.py", "bin", "docs", "examples",
          "scripts", "systemd", "tests", "updater")
 
 WORKFLOWS = (".github/workflows/ci.yml", ".github/workflows/release.yml")

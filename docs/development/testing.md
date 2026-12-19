@@ -1,0 +1,44 @@
+# Test changes
+
+Use a disposable Linux machine with the [required tools](../install.md#requirements),
+Git, `sudo` or a root shell, and permission to create network namespaces.
+Run commands from a trusted checkout. The harness starts with privileges,
+so review changes before testing and keep untrusted branches off production hosts.
+
+## Run the suite
+
+```sh
+sudo ./tests/run --portable
+```
+
+In a root shell, omit `sudo`. The harness copies files to a temporary
+directory, uses fixture inventory and runs each Python suite as `nobody`
+in a network namespace. It stops on failure. Check the first failing
+suite and repeat the full command after fixing it.
+
+| Change | Check |
+| --- | --- |
+| Planning and inventory | Disabled, stopped, mismatched and unavailable targets in `tests/planning.py` |
+| Preparation and execution | Invalid receipts, uncertain completion and no double dispatch in `tests/preparation.py`, `tests/adapters.py` and `tests/execution.py` |
+| Output and results | Redirected output, narrow terminals, historical records and missing evidence |
+| Installation and updates | Confirmation, permissions, attestation failures, activation and rollback in `tests/install.py` and `tests/releases.py` |
+| Documentation | Resolve relative links and fragments, parse examples and check that packaged files include linked guides |
+
+Do not run an update to test a parser or display change. Use fixtures for
+package operations, reboots and email. An unverified outcome must remain
+unverified when the transport fails.
+
+After editing `bootstrap.py`, run `sha256sum bootstrap.py` and update
+`digest` in `install.sh` in the same change. The portable tests exercise
+the piped launcher with the actual bootstrap. A stale digest fails CI.
+
+## Test the packaged tree
+
+The [portable build](releases.md#portable-build) packages the committed
+revision twice, compares the archives and tests an extracted copy.
+Use it after committing. The working tree must be clean.
+
+For live installer changes, use a disposable Proxmox host. Check root
+and regular administrator setup, cancellation, repeat installation,
+configuration preservation and [rollback](../updates.md#roll-back).
+Verify the previous revision before approving any switch.

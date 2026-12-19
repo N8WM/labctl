@@ -1,5 +1,8 @@
 # Install Labctl
 
+Use this guide to install Labctl on the Proxmox host. For an existing
+installation, see [updates and rollback](updates.md).
+
 ## Requirements
 
 Use a Proxmox VE host with systemd, Python 3.11 or newer with
@@ -26,7 +29,7 @@ itself. For an independent check, use [manual verification](#manual-verification
 The installer verifies the release archive against its repository,
 workflow, tag and commit before extraction. Release verification is
 mandatory for both curl and `labctl self update`. No GitHub login is
-required. See [release verification](RELEASES.md#managing-labctl-itself).
+required. See [release verification](updates.md#release-verification).
 
 ### Preview or select a version
 
@@ -179,44 +182,8 @@ required. Labctl rollback leaves installed packages and APT settings in
 place. A failure during APT setup removes only newly created configuration
 files. Inspect `dpkg --audit` if package installation was interrupted.
 
-## Guest setup
+## Next steps
 
-Run the maintenance commands below as root on the Proxmox host.
-
-Replace the example in `/etc/labctl/inventory.toml` with the guest’s exact
-Proxmox name and ID. Start with the guest disabled while you set up access.
-
-```toml
-[[guest]]
-name = "web"
-id = 900
-transport = "lxc"
-enabled = false
-```
-
-For a VM, use `transport = "qga"` and specify `user`. For SSH, use
-`transport = "ssh"`, specify `user` and an IPv4 `address`, and verify
-the host key. See [guest enrollment](PREVIEW.md#minimal-enrollment).
-
-Install and review `/usr/local/bin/update` inside the guest. This executable
-defines what gets updated, including any application or container work.
-Labctl leaves guest scripts and access permissions to the operator.
-For service checks, add [`/usr/local/bin/health`](BOOT.md#guest-health).
-Without it, a `basic` result confirms access and update prerequisites only.
-
-Set `enabled = true` when ready. Substitute your guest’s name for `web`.
-
-```sh
-labctl list
-labctl plan web
-labctl health web -v
-labctl plan web --packages
-```
-
-Plain `plan` checks eligibility using Proxmox inventory. `--packages`
-contacts eligible targets and simulates APT with cached indexes. It
-doesn’t run the guest updater. A preview of zero packages can still
-mean application updates are pending.
-
-The real update can refresh APT indexes before confirmation.
-See [maintenance](PREVIEW.md) for the full workflow.
+Run `labctl self version` to check the installed revision. Review the
+[inventory](configuration.md), then [enroll one guest](guest-setup.md).
+The example remains disabled until you configure it.

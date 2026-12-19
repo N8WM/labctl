@@ -392,6 +392,7 @@ class Packaging(unittest.TestCase):
         self.export.export(self.out, "v1.2.3")
         with tarfile.open(self.out) as archive:
             self.assertIn("labctl-v1.2.3/LICENSE", archive.getnames())
+            self.assertIn("labctl-v1.2.3/CONTRIBUTING.md", archive.getnames())
             self.assertEqual(archive.extractfile("labctl-v1.2.3/VERSION").read(), b"v1.2.3\n")
             self.assertFalse(any(set(Path(n).parts) & {".git", ".github", "guests"}
                                  for n in archive.getnames()))
@@ -399,6 +400,7 @@ class Packaging(unittest.TestCase):
         self.export.export(source)
         with tarfile.open(source) as archive:
             self.assertIn("LICENSE", archive.getnames())
+            self.assertIn("CONTRIBUTING.md", archive.getnames())
             self.assertTrue(set(self.export.WORKFLOWS).issubset(archive.getnames()))
 
     def test_bad_version_or_dirty_tree(self):
