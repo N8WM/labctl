@@ -1,0 +1,10 @@
+#!/usr/bin/python3 -IB
+"""Labctl entry point. Shows help by default."""
+from pathlib import Path
+import sys
+
+root = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(root))
+from updater.cli import main
+
+sys.exit(main(root))

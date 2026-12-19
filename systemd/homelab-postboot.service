@@ -1,0 +1,9 @@
+[Unit]
+Description=Verify homelab guest readiness after Proxmox startup
+After=pve-guests.service network-online.target postfix.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/labctl/current/bin/postboot --record
+TimeoutStartSec=330s
+UMask=0077

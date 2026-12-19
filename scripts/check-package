@@ -1,0 +1,32 @@
+#!/bin/bash
+# Run only on trusted code or an isolated disposable runner.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+out=${1:?Provide a new absolute output directory outside the checkout}
+tag=${2:-snapshot}
+[[ $out = /* && ! -e $out && ! -L $out ]]
+case "$(realpath -m -- "$out")/" in
+    "$PWD/"*) echo "Choose an output path outside the checkout" >&2; exit 2 ;;
+esac
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+mkdir "$work/dist"
+# Validate the release label before using it in a path.
+./scripts/export.py --package "$tag" "$work/first.tar.gz"
+name="labctl-$tag.tar.gz"
+./scripts/export.py --package "$tag" "$work/dist/$name"
+cmp "$work/first.tar.gz" "$work/dist/$name"
+(cd "$work/dist" && sha256sum "$name" > SHA256SUMS && sha256sum -c SHA256SUMS)
+tar -xzf "$work/dist/$name" -C "$work"
+cd "$work/labctl-$tag"
+[[ ! -e .git && ! -e .github && ! -e guests ]]
+if [[ $tag != snapshot ]]; then
+    [[ $(cat VERSION) == "$tag" ]]
+fi
+if (( EUID == 0 )); then
+    ./tests/run --portable
+else
+    sudo -n ./tests/run --portable
+fi
+mkdir "$out"
+cp "$work/dist/$name" "$work/dist/SHA256SUMS" "$out/"

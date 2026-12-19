@@ -1,0 +1,9 @@
+[Unit]
+Description=Check homelab guests once after host startup
+
+[Timer]
+OnBootSec=30s
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

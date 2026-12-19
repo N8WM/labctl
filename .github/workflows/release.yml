@@ -1,0 +1,81 @@
+name: Draft release
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      artifact: ${{ steps.upload.outputs.artifact-id }}
+    timeout-minutes: 15
+    steps:
+      - name: Require a stable tag
+        run: |
+          [[ "$GITHUB_REF_TYPE" == tag ]]
+          [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rebuild and test the extracted release
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          ./scripts/check-package "$RUNNER_TEMP/dist" "$GITHUB_REF_NAME"
+      - id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dist/labctl-*.tar.gz
+          if-no-files-found: error
+          retention-days: 3
+
+  draft:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          path: dist
+      - name: Confirm tag target and compute checksum
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA"
+          file="labctl-$GITHUB_REF_NAME.tar.gz"
+          test -f "$file" && test ! -L "$file" || exit 1
+          sha256sum "$file" > SHA256SUMS
+      - name: Attest the archive
+        id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/labctl-${{ github.ref_name }}.tar.gz
+          create-storage-record: false
+      - name: Verify provenance and create a draft
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+        run: |
+          file="labctl-$GITHUB_REF_NAME.tar.gz"
+          cp "$BUNDLE" "$file.json"
+          gh attestation verify "$file" --bundle "$file.json" --repo "$GITHUB_REPOSITORY" \
+            --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+            --source-ref "$GITHUB_REF" --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --draft --generate-notes --title "$GITHUB_REF_NAME" "$file" SHA256SUMS "$file.json"

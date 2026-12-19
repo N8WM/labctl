@@ -1,0 +1,22 @@
+#!/bin/bash
+# Isolate the baseline tests from the fleet, credentials and production logs.
+set -euo pipefail
+if (( $# > 1 )) || [[ $# == 1 && $1 != --portable ]]; then
+  echo 'Usage: tests/run [--portable]' >&2
+  exit 2
+fi
+cd "$(dirname "$0")/.."
+umask 077
+work=$(mktemp -d /tmp/updater-tests.XXXXXXXX)
+trap 'rm -rf -- "$work"' EXIT
+cp -r tests bin updater scripts bootstrap.py install.sh systemd examples "$work/"
+mkdir "$work/config"
+cp examples/inventory.toml "$work/config/guests.toml"
+printf '%s\n' 'from pathlib import Path' 'SITE = Path(__file__).resolve().parents[1]' 'CONFIG = SITE / "config/guests.toml"' 'MIRROR = SITE / "guests"' > "$work/updater/paths.py"
+chgrp -R nogroup "$work"
+chmod -R g+rX "$work"
+cd "$work"
+for suite in tests/planning.py tests/dashboard.py tests/preflight.py tests/execution.py tests/adapters.py tests/single.py tests/packages.py tests/pending.py tests/kernel.py tests/lifecycle.py tests/retention.py tests/sessions.py tests/apt_preview.py tests/apt_solver.py tests/preparation.py tests/batch.py tests/reboot_review.py tests/reboots.py tests/postboot.py tests/reconcile.py tests/health.py tests/install.py tests/releases.py tests/notices.py tests/host_commands.py; do
+  unshare --net -- /usr/bin/setpriv --reuid=nobody --regid=nogroup --clear-groups --no-new-privs \
+  /usr/bin/env -i HOME=/nonexistent PATH=/usr/bin:/bin LC_ALL=C.UTF-8 /usr/bin/python3 -IB "$suite"
+done

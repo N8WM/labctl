@@ -1,0 +1,34 @@
+#!/usr/bin/python3 -IB
+"""Read-only Proxmox checks. Keep command output out of receipts."""
+import json
+import subprocess
+import sys
+
+if len(sys.argv) != 1:
+    sys.exit(2)
+
+checks = []
+
+
+def check(name, args, reason, *, silent=False):
+    try:
+        proc = subprocess.run(args, stdin=subprocess.DEVNULL, capture_output=True,
+                              timeout=20 if silent else 5)
+        ok = proc.returncode == 0 and not (silent and (proc.stdout or proc.stderr))
+    except subprocess.TimeoutExpired:
+        ok, reason = False, "Check timed out"
+    except OSError:
+        ok, reason = False, "Could not start check"
+    row = {"name": name, "ok": ok}
+    if not ok:
+        row["reason"] = reason
+    checks.append(row)
+
+
+check("Package audit", ["/usr/bin/dpkg", "--audit"], "Inspect dpkg --audit", silent=True)
+for unit in ("pve-cluster", "pvedaemon", "pveproxy", "pvestatd"):
+    check(unit, ["/usr/bin/systemctl", "is-active", "--quiet", unit],
+          "Active state not confirmed")
+ok = all(row["ok"] for row in checks)
+print(json.dumps({"version": 1, "checks": checks, "ok": ok}))
+sys.exit(0 if ok else 1)

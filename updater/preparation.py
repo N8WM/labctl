@@ -1,0 +1,131 @@
+"""Prepare guest previews. Never send preparatory arguments to an installed updater."""
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+from . import dashboard, host, apt_preview, confirmation, execution, inventory, jobs, planner, transports
+
+HELPER = "/usr/local/lib/homelab-updater/guest_prepare.py"
+
+
+def fresh(guest):
+    if not guest.prepare_sha256:
+        raise ValueError("Guest is not enrolled for fresh previews")
+    # Retain the same transport account and sudo boundary, with a distinct
+    # executable. Older wrappers can treat unrecognized flags as upgrades.
+    argv = [*jobs.update_argv(guest, HELPER), "prepare", guest.prepare_sha256]
+    try:
+        proc = subprocess.run(transports.command(guest, argv, 390), stdin=subprocess.DEVNULL,
+                              capture_output=True, timeout=405)
+        code, data = transports.result(guest, proc)
+        if code or len(data) > 10000:
+            raise ValueError
+        response = json.loads(data)
+        if not isinstance(response, dict) or set(response) != {"token", "estimate"}:
+            raise ValueError
+        token = response["token"]
+        estimate = apt_preview.decode(json.dumps(response["estimate"]))
+        if ("error" in estimate or not isinstance(token, str)
+                or not re.fullmatch("[a-f0-9]{64}", token)):
+            raise ValueError
+        return estimate, token
+    except (ValueError, OSError, RecursionError, subprocess.SubprocessError, transports.TransportError):
+        raise ValueError("Fresh preview failed or could not be verified. No upgrade started.") from None
+
+
+def _estimate(guest, node):
+    if guest.prepare_sha256:
+        if planner.decision(guest, planner.resources(), node) != "planned":
+            raise ValueError("Guest eligibility changed before preparation")
+        return fresh(guest)
+    source = Path(__file__).with_name("apt_probe.py").read_text()
+    return apt_preview.probe(guest, source), None
+
+
+def preview(guest, node):
+    if not guest.prepare_sha256:
+        return _estimate(guest, node)
+    try:
+        with execution.exclusive(jobs.LOCK):
+            return _estimate(guest, node)
+    except execution.LockBusy:
+        raise ValueError("Maintenance lock busy. No preparation started.") from None
+
+
+@dataclass(frozen=True)
+class Prepared:
+    guest: inventory.Guest | host.Host
+    estimate: dict
+    receipt: str | None = field(repr=False)
+    versions: dict | None = field(default=None, repr=False)
+
+
+def review_batch(plan, guests, *, combined=False):
+    """Prepare the host when requested and eligible guests before one approval."""
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        raise ValueError("Guest review requires an interactive terminal")
+    if plan["mode"] != "plan" or plan["error"]:
+        raise ValueError("Expected a valid guest plan")
+    by_name = {g.name: g for g in inventory.validate(guests)}
+    selected = []
+    seen = set()
+    rows = plan["items"]
+    if combined:
+        first, *rows = rows
+        if (first["name"] != "host" or first["status"] != "planned"
+                or not host.local_node(plan["node"])):
+            raise ValueError("Combined maintenance requires the local Proxmox node")
+    for row in rows:
+        guest = by_name.get(row["name"])
+        if (not guest or guest.id in seen or (guest.id, guest.transport) != (row["id"], row["transport"])):
+            raise ValueError("Unexpected or duplicate target")
+        seen.add(guest.id)
+        if row["status"] in ("disabled", "stopped"):
+            continue
+        if row["status"] != "planned" or not guest.enabled:
+            raise ValueError("Resolve blocked or unknown guests before preparation")
+        selected.append(guest)
+    if not selected and not combined:
+        return []
+
+    def collect(guest):
+        try:
+            return Prepared(guest, *board.prepare(guest.name, _estimate, guest, plan["node"]))
+        except (ValueError, OSError, subprocess.SubprocessError):
+            board.set(guest.name, "failed" if guest.prepare_sha256 else "unavailable")
+            return Prepared(guest, dict(error="preparation_failed"), None)
+
+    # Hold one lock across preparation, never while waiting for a human.
+    with execution.exclusive(jobs.LOCK), dashboard.Dashboard(plan, "PREPARING") as board:
+        if combined:
+            estimate, versions = board.prepare("host", host.prepare)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            prepared = list(pool.map(collect, selected))
+
+    blocked = [i for i in prepared if i.guest.prepare_sha256 and not i.receipt]
+    if blocked:
+        for item in blocked:
+            print(confirmation.field(item.guest.name, "Failed or unverified", warning=True))
+        raise ValueError("Batch preparation incomplete. No upgrades authorized.")
+
+    count = len(prepared)
+    if combined:
+        prepared.insert(0, Prepared(host.Host(tuple(first["actions"])), estimate, None, versions))
+
+    def details():
+        for item in prepared:
+            confirmation.header(item.guest, plan["node"])
+            confirmation.packages(item.estimate, item.versions is not None or bool(item.receipt))
+
+    confirmation.batch_preview(prepared, plan["node"])
+    scope = f"{count} guest{'s' if count != 1 else ''}"
+    if combined:
+        scope = f"host and {scope}" if count else "host only"
+    question = f"Proceed with batch ({scope})?"
+    if not confirmation.confirm(question, default_yes=False, details=details):
+        return []
+    return prepared

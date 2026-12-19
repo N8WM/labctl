@@ -1,0 +1,131 @@
+"""Synthetic jobs only. Exercise the batch core without maintenance commands."""
+from dataclasses import replace
+from pathlib import Path
+import socket
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from updater import execution, inventory, planner
+
+NODE = socket.gethostname().split(".")[0]
+VM = inventory.Guest("sandbox", 901, "ssh", "operator", "192.0.2.1")
+CT = inventory.Guest("container", 902, "lxc")
+QGA = inventory.Guest("agent", 903, "qga", "operator")
+
+
+def resource(g, state="running", onboot=0):
+    return dict(name=g.name, vmid=g.id, type="lxc" if g.transport=="lxc" else "qemu",
+                node=NODE, status=state, onboot=onboot)
+
+
+class BatchTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.lock = Path(tmp.name)/"lock"
+        self.guests = [VM, CT, QGA]
+        self.rows = [resource(g) for g in self.guests]
+        self.job = Mock(return_value=0)
+        self.output = []
+        self.stop = False
+
+    def simulate(self, targets=("guests",), refresh=None):
+        with patch.object(planner, "resources", return_value=self.rows):
+            plan = planner.plan(self.guests, list(targets))
+        return execution.batch(plan, self.guests, lock_path=self.lock, job=self.job,
+            emit=lambda name,data:self.output.append((name,data)),
+            stop_requested=lambda:self.stop, resources=refresh or (lambda:self.rows))
+
+    def test_power_not_autostart(self):
+        for onboot in (0,1):
+            for state in ("running","stopped"):
+                self.rows = [resource(VM,state,onboot)]
+                self.job.reset_mock()
+                r = self.simulate([VM.name])
+                self.assertEqual(self.job.call_count, int(state=="running"))
+                self.assertEqual(r["items"][0]["status"],"succeeded" if state=="running" else "stopped")
+                self.assertTrue(r["ok"])
+
+    def test_disabled(self):
+        self.guests=[replace(VM,enabled=False)]
+        self.assertEqual(self.simulate()["items"][0]["status"],"disabled")
+        self.job.assert_not_called()
+
+    def test_stale_plan(self):
+        for rows,state in [([], "unknown"),([resource(VM,"stopped")],"stopped"),
+                           ([dict(resource(VM), name="replacement")],"mismatch")]:
+            r=self.simulate([VM.name],lambda:rows)
+            self.assertEqual(r["items"][0]["status"],state)
+        self.job.assert_not_called()
+
+    def test_failure_preserves_order(self):
+        self.job.side_effect=[0,17,0]
+        r=self.simulate([QGA.name,VM.name,CT.name])
+        self.assertEqual([c.args[0] for c in self.job.call_args_list],self.guests)
+        self.assertEqual([i["exit_code"] for i in r["items"]],[0,17,0])
+        self.assertFalse(r["ok"])
+
+    def test_host_failure_stops(self):
+        self.job.return_value=42
+        r=self.simulate([])
+        self.assertIsNone(self.job.call_args.args[0])
+        self.assertEqual(self.job.call_count,1)
+        self.assertEqual(r["items"][1]["status"],"not_started")
+
+    def test_uncertain_completion_stops_without_retry(self):
+        for code in (None,255,-15,False):
+            self.job.reset_mock()
+            self.job.return_value=code
+            r=self.simulate()
+            self.assertEqual(r["items"][0]["status"],"unknown")
+            self.assertEqual(self.job.call_count,1)
+            self.assertFalse(r["ok"])
+
+    def test_stop_at_boundary(self):
+        def first(g,emit):
+            self.stop=True
+            emit(b"finished")
+            return 0
+        self.job.side_effect=first
+        r=self.simulate()
+        self.assertEqual(self.output,[(VM.name,b"finished")])
+        self.assertEqual([i["status"] for i in r["items"]],["succeeded","not_started","not_started"])
+
+    def test_exclusive(self):
+        with execution.exclusive(self.lock):
+            with self.assertRaises(BlockingIOError):
+                self.simulate()
+        self.job.assert_not_called()
+        self.assertTrue(self.simulate()["ok"])
+
+    def test_live_bytes(self):
+        # The helper requires acknowledgement of its first partial line to exit.
+        ack=self.lock.parent/"ack"
+        program="""import pathlib,sys,time,os
+os.write(1,b'progress')
+while not pathlib.Path(sys.argv[1]).exists(): time.sleep(.01)
+os.write(2,b'!'*180000)
+sys.exit(23)
+"""
+        chunks=[]
+        def accept(chunk):
+            chunks.append(chunk)
+            ack.touch()
+        self.assertEqual(execution.stream([sys.executable,"-c",program,str(ack)],accept,5),23)
+        self.assertEqual(b"".join(chunks),b"progress"+b"!"*180000)
+
+    def test_timeout_releases_lock(self):
+        self.job.side_effect=lambda g,emit:execution.stream(["/bin/sleep","5"],emit,.1)
+        r=self.simulate()
+        self.assertEqual(r["items"][0]["status"],"unknown")
+        self.job.assert_called_once()
+        with execution.exclusive(self.lock):
+            pass
+
+if __name__=="__main__":
+    unittest.main(verbosity=2)

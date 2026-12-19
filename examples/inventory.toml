@@ -1,0 +1,5 @@
+[[guest]]
+name = "example"
+id = 900
+transport = "lxc"
+enabled = false

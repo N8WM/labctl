@@ -1,0 +1,124 @@
+"""Sequential scheduling with per-target identity and completion checks."""
+from contextlib import contextmanager
+from copy import deepcopy
+import fcntl
+import os
+import selectors
+import signal
+import subprocess
+import time
+
+from . import planner
+
+
+class LockBusy(BlockingIOError):
+    """Only the maintenance lock acquisition can signal contention."""
+
+
+@contextmanager
+def exclusive(path):
+    """Keep the maintenance lock out of child processes."""
+    with path.open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise LockBusy from exc
+        yield
+
+
+def stream(argv, emit, timeout):
+    """Forward byte chunks without waiting for newlines. Bound local observation."""
+    deadline = None if timeout is None else time.monotonic() + timeout
+    with subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, start_new_session=True) as child:
+        try:
+            with selectors.DefaultSelector() as reader:
+                reader.register(child.stdout, selectors.EVENT_READ)
+                while True:
+                    left = None if deadline is None else deadline - time.monotonic()
+                    if (left is not None and left <= 0) or not reader.select(left):
+                        raise subprocess.TimeoutExpired(argv[0], timeout)
+                    data = os.read(child.stdout.fileno(), 65536)
+                    if not data:
+                        break
+                    emit(data)
+            return child.wait(timeout=None if deadline is None else max(0, deadline - time.monotonic()))
+        finally:
+            if child.poll() is None:
+                # Terminate only our local observer. Remote state may be unknown.
+                try:
+                    os.killpg(child.pid, signal.SIGTERM)
+                    child.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    try:
+                        os.killpg(child.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                except ProcessLookupError:
+                    pass
+
+
+def attempt(row, guest, node, job, emit, stop_requested, resources):
+    """Resolve one planned target. Leave scheduling and persistence to the caller."""
+    if row["name"] != "host":
+        if not guest or (guest.id, guest.name, guest.transport) != (row["id"], row["name"], row["transport"]):
+            row["status"] = "mismatch"
+            return
+        try:
+            state = planner.decision(guest, resources(), node)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            state = "unknown"
+        if state != "planned":
+            row["status"] = state
+            return
+    elif guest is not None or row["id"] is not None or row["transport"] != "local":
+        raise ValueError("Invalid host identity")
+    if stop_requested():
+        row["status"] = "not_started"
+        return
+    started = time.monotonic()
+    try:
+        code = job(guest, lambda chunk: emit(row["name"], chunk))
+    except (OSError, subprocess.SubprocessError):
+        code = None
+    row["duration_seconds"] = round(time.monotonic() - started, 3)
+    if type(code) is not int or not 0 <= code <= 255 or (
+            guest and guest.transport == "ssh" and code == 255):
+        row.update(status="unknown", exit_code=None)
+    else:
+        row.update(status="failed" if code else "succeeded", exit_code=code)
+
+
+def batch(plan, guests, *, lock_path, job, emit, stop_requested, resources, finished=None):
+    """Run approved targets in order. Callers provide the job and status readers.
+
+    job(guest_or_None, emit_bytes) returns a confirmed exit code or None if
+    completion could not be verified. Never dispatch a previously skipped guest.
+    stop_requested() is cooperative and is checked between jobs.
+    """
+    if plan["mode"] != "plan":
+        raise ValueError("Expected an unexecuted plan")
+    by_name = {g.name: g for g in guests}
+    report = deepcopy(plan)
+    report["mode"] = "batch"
+    items = report["items"]
+    if len({row["name"] for row in items}) != len(items):
+        raise ValueError("Duplicate targets")
+    halt = bool(plan["error"])
+    with exclusive(lock_path):
+        for row in items:
+            if row["status"] != "planned":
+                continue
+            if halt or stop_requested():
+                row["status"] = "not_started"
+            else:
+                attempt(row, by_name.get(row["name"]), plan["node"], job, emit,
+                        stop_requested, resources)
+            if finished:
+                finished(row)
+            if row["status"] in ("unknown", "not_started") or (
+                    row["name"] == "host" and row["status"] != "succeeded"):
+                halt = True
+    report["ok"] = not report["error"] and all(
+        row["status"] in ("succeeded", "disabled", "stopped") for row in items)
+    return report

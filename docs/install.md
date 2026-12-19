@@ -1,0 +1,222 @@
+# Install Labctl
+
+## Requirements
+
+Use a Proxmox VE host with systemd, Python 3.11 or newer with
+`tarfile.data_filter`, Git, OpenSSH client tools, Bash, tar, tmux,
+diffutils and util-linux. Tests use an isolated network namespace.
+For GitHub downloads you also need curl, CA certificates and outbound
+HTTPS. A missing or outdated GitHub CLI requires `sqv` or `gpgv` and
+`dpkg-deb` for [temporary verification](#github-cli).
+
+## Install with curl
+
+Run on the Proxmox host as root or with sudo access. The installer selects
+the latest stable release.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/N8WM/labctl/main/install.sh | bash
+```
+
+This executes the launcher from the project’s `main` branch over HTTPS.
+It checks the downloaded Python installer against a digest embedded in
+the launcher. That catches mismatched files. You still trust the launcher
+itself. For an independent check, use [manual verification](#manual-verification).
+
+The installer verifies the release archive against its repository,
+workflow, tag and commit before extraction. Release verification is
+mandatory for both curl and `labctl self update`. No GitHub login is
+required. See [release verification](RELEASES.md#managing-labctl-itself).
+
+### Preview or select a version
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/N8WM/labctl/main/install.sh | bash -s -- --dry-run
+```
+
+To preview a specific version, enter its tag from [Releases](https://github.com/N8WM/labctl/releases).
+
+```sh
+read -r -p 'Release tag ' tag &&
+  curl -fsSL https://raw.githubusercontent.com/N8WM/labctl/main/install.sh | bash -s -- --tag "$tag" --dry-run
+```
+
+Remove `--dry-run` to install the selected version.
+Live setup reads confirmation from the controlling terminal. A missing
+terminal stops the install. When scripting a preview, enable `set -o pipefail`
+in the calling Bash shell so a failed initial download returns an error.
+
+## Manual verification
+
+Start in an independently trusted checkout at the reviewed commit. The
+commands below compare the download with the committed installer before
+running a preview. A digest obtained from the same unverified download
+cannot establish trust.
+
+```sh
+(
+  set -eo pipefail
+  revision=$(git rev-parse --verify HEAD)
+  digest=$(git show "$revision:bootstrap.py" | sha256sum | cut -d ' ' -f1)
+  work=$(mktemp -d)
+  trap 'rm -rf -- "$work"' EXIT
+  cd "$work"
+  curl -fsS --proto '=https' --max-time 60 \
+    "https://raw.githubusercontent.com/N8WM/labctl/$revision/bootstrap.py" -o bootstrap.py
+  printf '%s  bootstrap.py\n' "$digest" | sha256sum -c -
+  /usr/bin/python3 -IB bootstrap.py --repo N8WM/labctl --dry-run
+)
+```
+
+Review the preview, then repeat the block without `--dry-run` to install.
+The installer still verifies the release archive separately.
+
+## Permissions and confirmation
+
+The bootstrap, checkout installer and self-update show the source,
+destination and proposed setup before asking `Proceed? [y/N]`. Press
+Enter to decline. Live installs require an interactive terminal.
+
+- **Regular administrator.** Preparation runs with your permissions. After
+  approval the installer invokes sudo once. Sudo handles authentication
+  on the terminal according to local policy. The installer never reads
+  your password. Use an account with full administrative access. Do not
+  grant passwordless access to a Python interpreter for this purpose.
+- **Root shell.** No sudo dependency or second elevation step. This path
+  runs preparation as root too, so verify the bootstrap first.
+- **Dry run.** No elevation, package changes, service changes or activation.
+  A regular user verifies and inspects the package. Root additionally
+  runs isolated tests, validates host state and previews missing files.
+
+The privileged process receives a snapshot of the installer and package
+bytes over standard input. It checks transfer digests and uses a new
+private directory. For published releases it checks the tag, commit and
+provenance again before extracting its own copy. It never runs the caller’s
+extracted files. Transfer checksums detect changes during handoff.
+The standard launcher trusts the project branch. Manual verification lets you check the bootstrap independently. A local
+build instead trusts the reviewed checkout and its commit.
+
+Use a root shell for normal host maintenance and rollback.
+
+## Local checkout
+
+Use a trusted, clean checkout on the host. The installer packages the
+committed revision locally. Review the checkout before granting privileges.
+
+```sh
+./install.sh --init --dry-run
+./install.sh --init
+```
+
+For an existing installation, omit `--init`. Local setup uses no release
+downloads. Add `--with-gh` for [GitHub CLI setup](#github-cli).
+
+## Host files
+
+Configure mail delivery to local root separately. Initialization adds
+the following files only when missing.
+
+| Path | Initial content |
+| --- | --- |
+| `/etc/labctl/inventory.toml` | One disabled example guest. Replace it with reviewed entries. |
+| `/usr/local/bin/health` | Read-only package audit and management unit checks |
+| `/etc/systemd/system/homelab-postboot.service` | Startup checks through the current release |
+| `/etc/systemd/system/homelab-postboot.timer` | Enabled for future boots, never started during setup |
+
+Review an existing health command before initialization. Labctl runs it as
+root. Initialization preserves existing configuration and checks for
+conflicting units. It leaves existing timer enablement unchanged. It does
+not configure guest accounts, wrappers, sudo, SMTP, aliases or Git remotes.
+Keep site inventory and guest captures private. Initialize a separate Git
+repository under /etc/labctl if using health capture.
+
+Root dry runs stage, test and validate without activation. Tests run as an
+unprivileged account with networking isolated. Activation uses the maintenance
+lock and rejects active managed sessions or busy startup checks. Releases live
+in per-commit directories under `/opt/labctl/releases/`. An atomic current link exposes the CLI at
+`/usr/local/bin/labctl`. The previous link retains the prior revision.
+Reinstalling identical files preserves the rollback target. Deployment leaves
+guest scripts, logs and site settings independent of release changes.
+
+## GitHub CLI
+
+Published installs and self-updates use the system GitHub CLI when it
+supports attestation checks. Otherwise Labctl downloads a temporary
+verifier. It checks the pinned GitHub CLI keyring, authenticates the
+Debian index with `sqv` or `gpgv`, verifies the package checksum and
+extracts it with `dpkg-deb`. Temporary storage must allow execution.
+Verification failures stop setup. This step leaves APT state untouched.
+
+When a temporary verifier is necessary, the live plan includes permanent
+GitHub CLI setup through APT after approval and validation.
+For a local checkout the same setup is optional. Run these
+commands from a reviewed checkout. Include `--init` on a new host.
+
+```sh
+./install.sh --with-gh --dry-run
+./install.sh --with-gh
+gh --version
+apt-cache policy gh
+```
+
+This installs the checked-out Labctl revision as well as GitHub CLI.
+A local checkout dry run previews APT setup without downloads. The live setup needs HTTPS access, CA certificates and APT.
+It verifies the SHA-256 digest of the [official keyring](https://github.com/cli/cli/blob/trunk/docs/install_linux.md)
+before writing any APT files. If the digest changes, review the upstream
+key rotation and the installer pin before retrying.
+
+| Managed path | Purpose |
+| --- | --- |
+| `/etc/apt/keyrings/githubcli-archive-keyring.gpg` | Signing keys scoped to the GitHub CLI source |
+| `/etc/apt/sources.list.d/github-cli.list` | Official stable repository for the host architecture |
+| `/etc/apt/preferences.d/labctl-github-cli` | Allow `gh` and exclude other packages from that origin |
+
+Setup refreshes only this source and requests only `gh`. It stops on
+conflicting local configuration. Repeat setup skips APT when the files
+match and the installed CLI supports the verification options. Routine
+host APT upgrades keep `gh` current. No login, token or guest setup is
+required. Labctl rollback leaves installed packages and APT settings in
+place. A failure during APT setup removes only newly created configuration
+files. Inspect `dpkg --audit` if package installation was interrupted.
+
+## Guest setup
+
+Run the maintenance commands below as root on the Proxmox host.
+
+Replace the example in `/etc/labctl/inventory.toml` with the guest’s exact
+Proxmox name and ID. Start with the guest disabled while you set up access.
+
+```toml
+[[guest]]
+name = "web"
+id = 900
+transport = "lxc"
+enabled = false
+```
+
+For a VM, use `transport = "qga"` and specify `user`. For SSH, use
+`transport = "ssh"`, specify `user` and an IPv4 `address`, and verify
+the host key. See [guest enrollment](PREVIEW.md#minimal-enrollment).
+
+Install and review `/usr/local/bin/update` inside the guest. This executable
+defines what gets updated, including any application or container work.
+Labctl leaves guest scripts and access permissions to the operator.
+For service checks, add [`/usr/local/bin/health`](BOOT.md#guest-health).
+Without it, a `basic` result confirms access and update prerequisites only.
+
+Set `enabled = true` when ready. Substitute your guest’s name for `web`.
+
+```sh
+labctl list
+labctl plan web
+labctl health web -v
+labctl plan web --packages
+```
+
+Plain `plan` checks eligibility using Proxmox inventory. `--packages`
+contacts eligible targets and simulates APT with cached indexes. It
+doesn’t run the guest updater. A preview of zero packages can still
+mean application updates are pending.
+
+The real update can refresh APT indexes before confirmation.
+See [maintenance](PREVIEW.md) for the full workflow.
