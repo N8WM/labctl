@@ -138,7 +138,7 @@ def build(stage, verified):
         log.seek(0)
         print(sum(int(s.split()[1]) for s in log if s.startswith(b"Ran ")), "tests passed")
     for item in source.iterdir():
-        if item.name not in ("bin","updater","docs","LICENSE","README.md","REVISION","systemd","examples","scripts","bootstrap.py","VERSION"):
+        if item.name not in ("bin","updater","docs","LICENSE","README.md", "CONTRIBUTING.md","REVISION","systemd","examples","scripts","bootstrap.py","VERSION"):
             if item.is_dir():
                 shutil.rmtree(item)
             else:

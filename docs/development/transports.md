@@ -1,15 +1,15 @@
 # Transport adapters
 
-Labctl shows usage by default. Its health subcommand uses direct
+The health subcommand uses direct
 probes. An internal rehearsal (jobs.trial) runs the same reviewed probes
 through the batch engine, including the detached QGA worker. Rehearsals
 share the host maintenance lock, recheck guest identity and state, and skip
 stopped or disabled targets. Basic probes confirm availability only. See
-[preflight coverage](PREVIEW.md) for the distinction.
+[preflight coverage](../health.md#preflights) for the distinction.
 
 The upgrade callback contains real maintenance commands. Do not invoke it manually or run
-updater/host.sh directly. Use [update host](PREVIEW.md#host-maintenance) for the local host, separately
-from the guest scheduler. The local installer streams without a fixed kill
+updater/host.sh directly. Use [update host](../usage.md#host-maintenance) for the local host, separately
+from the guest scheduler. The host update streams without a fixed kill
 deadline. Remote transport timeouts are unchanged.
 
 | Route | Work observed by execution.batch |
@@ -35,6 +35,9 @@ allows subsequent jobs. A host failure, observation timeout, SSH exit 255 or
 unverified QGA completion stops subsequent dispatch. A cooperative stop takes
 effect at the next job boundary. Hard interruption can leave remote work running.
 
-## Single-target execution
+## Related guides
 
-See [single-guest maintenance](PREVIEW.md#single-guest-maintenance).
+See [single-guest maintenance](../usage.md#single-guest-maintenance).
+
+See [transport configuration](../configuration.md#choose-a-transport) and
+[offline tests](testing.md) for prerequisites and verification.

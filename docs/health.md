@@ -1,75 +1,61 @@
-# Guest checks after Proxmox starts
+# Check service health
 
-When enabled, the systemd timer fires once per host boot, no sooner than 30 seconds
-after boot. The oneshot service starts after pve-guests.service. It runs
-directly from /opt/labctl/current, independently of tmux and interactive
-updates. Check timer enablement with `systemctl is-enabled homelab-postboot.timer`. No daemon stays running.
+Run a single check on demand from the Proxmox host. Manual checks do not
+send mail. To investigate startup or post-update failures, see
+[automatic checks and recovery](recovery.md).
 
-The check covers enabled inventory guests configured for Start at Boot.
-An expected guest which is stopped counts as missing. Nothing starts,
-reboots, repairs or updates guests. A VM migration, identity mismatch or
-unavailable configuration can prevent verification.
+```sh
+labctl health
+labctl health web -v
+labctl health web --json
+```
 
-Up to four probes run at once. The [shared retry policy](PREVIEW.md#automatic-health-retries)
-schedules unfinished guests after 5, 10, 20,
-then 30 seconds between attempts. Each attempt has 75 seconds, bounded by
-a shared five-minute window. Completed guests leave the queue. History
-and mail processing have an additional short systemd allowance.
+## Preflights
 
-A running guest, observed boot ID over its management transport, and
-successful application checks are separate milestones. The report keeps
-the last observed boot ID and the first attempt completion time at which
-each stage was seen, in seconds from the start of monitoring. A later
-timeout preserves earlier evidence. Configured checks require the same
-boot ID on both sides of a successful probe. Seeing an ID alone cannot
-prove a restart relative to a previous host boot.
+Run `labctl health` for the host and all eligible guests.
+Up to four targets run concurrently. The dashboard count advances once
+per completed target, including failures. Skipped targets stay in the final
+table but do not count toward progress. Results retain inventory order.
+JSON and redirected output omit progress.
+The DETAIL column appears only when a row has context to show, such as
+a failed check or missing health script. Passed, stopped and disabled rows
+show only their state. Health rows and totals use pass and fail. On color terminals,
+targets are bold, pass is bold green and fail is bold red. LXC uses cyan,
+SSH magenta and QGA bright blue. Local and other states stay plain.
+JSON keeps the original passed and failed values and full details. Add `-v`
+or `--verbose` to see each reported check and the count passed. For example,
+`labctl health app -v` shows the configured checks.
+The formatting uses the same receipt without repeating any probes.
+Guests with no receipt have no per-service breakdown. For automation,
+use `--json` alone. The existing JSON mode value remains `check`.
+Host inspection validates the local /usr/local/bin/health JSON receipt.
+Include a package audit and relevant management services in the host check.
+Checking unit state alone does not verify network reachability.
+Missing, unsafe, malformed and failed receipts cannot pass. The host upgrade
+preflight remains a separate package audit, so service checks do not block
+repairs. No package refresh or upgrade is requested during inspection. Each
+guest must pass the planner's identity and availability checks before contact.
 
-## Host reboot history
-
-After saving the boot report, Labctl tries to link it to a successful local
-host run with one recorded intent or request for the preceding boot ID.
-Both maintenance observations must agree with that ID. The next boot ID
-must differ and match the report filename and contents. The system journal
-must show consecutive boots, anchored at the current kernel boot ID.
-
-A conservative 15-minute window applies separately from the decision to the
-first journal entry of the next boot and from that entry to the report start.
-Long outages, missing journals, clock changes and ambiguous runs may leave
-a request unverified. A link documents the transition, not its cause.
-Guest readiness is reported separately. Reachable-only guests do not count
-as ready. A partial report remains visible even when startup checks fail.
-
-Reconciliation examines up to 21 journal boots and the retained reports
-under the maintenance lock. Later recordings can retry missing links.
-It never requests a reboot or changes startup checks, notification decisions,
-the original update result or its priority. Check-only runs and history views
-never create evidence. Verified links survive rotation of boot reports.
-Incomplete or unresolved recoveries remain protected from routine pruning.
-
-## Operations
-
-- `labctl history --boots` shows the most recent 20 boot
-  reports. Add --json for per-guest attempt counts and observed milestones.
-  Reports live under /var/log/homelab-updater/boots, one per host boot ID.
-- `/opt/labctl/current/bin/postboot --check` runs one check per guest without saving
-  a report or sending notifications. A nonzero exit indicates a problem.
-- `journalctl -u homelab-postboot.service -b` shows the current boot summary.
-  Unresolved failures generate one message to local root via the configured
-  Proxmox forwarding route. A clean run sends nothing.
-  Startup uses the [shared recovery email](PREVIEW.md#guest-recovery-email)
-  with the expected guest count, observed startup progress and a reminder
-  to review `labctl history --boots`. A report error can trigger a message
-  even when no guest failures are known.
-- `systemctl disable --now homelab-postboot.timer` disables future runs.
-  Unit sources live in systemd/. Installed copies live in /etc/systemd/system.
-  After changing a unit, reinstall the copy and run systemctl daemon-reload.
-  Starting the timer manually after its deadline can immediately run the check.
+- **basic** confirms guest access and an executable /usr/local/bin/update.
+  Non-root VM accounts also need a successful noninteractive sudo permission
+  lookup. Basic means no optional health script was found.
+- **passed** indicates a passing host receipt or successful reviewed guest check.
+  The health command also runs the [guest health script](health.md#guest-health).
+  Use `labctl health guests --json` for individual check results and optional
+  reasons in [health receipts](health.md#service-receipts).
+  A guest may check service readiness, storage mounts or application access.
+  These checks can read services, write normal logs or take temporary locks.
+- **disabled** and **stopped** skip without contacting the guest. **unknown**,
+  **mismatch**, **blocked** and **failed** mean the check was not established
+  or failed. They return status 1. Input errors return 2. No automatic retry
+  or repair is attempted. JSON adds a detail field per row. Raw guest output
+  is intentionally omitted.
 
 ## Guest health
 
 Start with an inventory entry. The updater checks for /usr/local/bin/health
 automatically. There is no health field or script hash to set on Proxmox.
-No script means connectivity-only coverage, shown as reachable. If a guest
+Without a script, Labctl can verify only connectivity. If a guest
 with a mirrored script loses it, the check reports it missing. A timeout,
 broken link, unsafe mode or nonzero exit always fails the service check.
 

@@ -1,10 +1,68 @@
-# Guest APT preparation
+# Enroll a guest
+
+Run the Labctl commands on the **Proxmox host** as root. Install the guest
+scripts **inside the guest**. Start with one running guest and review its
+backup and recovery procedure before allowing updates.
+
+## Add a disabled entry
+
+Replace the example in `/etc/labctl/inventory.toml` with the guest’s exact
+Proxmox name and ID. Start with the guest disabled while you set up access.
+
+```toml
+[[guest]]
+name = "web"
+id = 900
+transport = "lxc"
+enabled = false
+```
+
+For a VM, use `transport = "qga"` and specify `user`. For SSH, use
+`transport = "ssh"`, specify `user` and an IPv4 `address`, and verify
+the host key.
+
+See [inventory settings](configuration.md) for VM examples and optional fields.
+
+## Prepare the guest
+
+Review what the wrapper does when called without arguments. It must be safe
+to run unattended after approval, signal failures with a nonzero exit and
+avoid printing credentials. Running it directly can change the guest.
+For a non-root VM account, check that the required operations work via
+noninteractive sudo. Limit permissions to the reviewed commands.
+
+Install and review `/usr/local/bin/update` inside the guest. This executable
+defines what gets updated, including any application or container work.
+Labctl leaves guest scripts and access permissions to the operator.
+For service checks, add [`/usr/local/bin/health`](health.md#guest-health).
+Without it, a `basic` result confirms access and update prerequisites only.
+
+## Verify access
+
+Set `enabled = true` when ready. Substitute your guest’s name for `web`.
+
+```sh
+labctl list
+labctl plan web
+labctl health web -v
+labctl plan web --packages
+```
+
+Plain `plan` checks eligibility using Proxmox inventory. `--packages`
+contacts eligible targets and simulates APT with cached indexes. It
+doesn’t run the guest updater. A preview of zero packages can still
+mean application updates are pending.
+
+The real update can refresh APT indexes before confirmation.
+See [maintenance](usage.md) for the full workflow.
+
+## Guest APT preparation
 
 Labctl accepts `labctl update web`, multiple names or `labctl update guests`. It can perform
 real maintenance.
 Plain plan and plan with --packages never prepare or consume receipts.
 
-## Two paths
+### Two paths
 
 - Existing wrappers use an advisory cached simulation before the prompt and
   their normal strict refresh after confirmation. Missing cached estimates
@@ -40,7 +98,7 @@ do not reserve packages. Avoid competing package maintenance and do not rely on
 a long-detached preview for current repository contents. Review nonstandard
 paths, symlinks and custom APT settings separately before enrollment.
 
-## Enrollment and rollback
+### Enrollment and rollback
 
 1. Back up the installed wrapper, permissions, guest helpers and host inventory.
    Verify the guest copy against the reviewed source. Work on one guest at a
@@ -56,15 +114,15 @@ paths, symlinks and custom APT settings separately before enrollment.
    option parsing without entering check-only mode. Keep standalone operation
    independent of the helper. Verify syntax, the wrapper digest and lock
    behavior. Check service-specific validation and failure handling.
-4. Enroll the reviewed digest. First verify the preview with execution
-   disabled. Test real upgrades only during approved maintenance. Update the
-   guest mirror after verifying installed contents.
+4. Verify the installed contents before enrolling the reviewed digest.
+   During an approved maintenance window, inspect the fresh preview and
+   decline confirmation to test preparation without running the upgrade.
 5. To roll back with no active run, remove enrollment, restore original
    wrapper bytes and modes and restore any prior helper files. Remove only
    newly introduced helper and runtime files. Recheck the inventory and
    guest mirror. APT indexes refreshed during preview can remain in place.
 
-## VM access review
+### VM access review
 
 Allow only the reviewed helper and exact wrapper arguments needed by the
 configured account. Review sudo policy and inventory digests together when
