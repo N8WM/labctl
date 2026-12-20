@@ -190,6 +190,46 @@ required. Labctl rollback leaves installed packages and APT settings in
 place. A failure during APT setup removes only newly created configuration
 files. Inspect `dpkg --audit` if package installation was interrupted.
 
+## Uninstall
+
+Run as root on the host. Start with the read-only preview.
+
+```sh
+labctl self uninstall --dry-run
+```
+
+Review the paths, then run `labctl self uninstall` in a terminal. Press
+Enter to cancel or type `y` to confirm. Labctl checks again before removal.
+If a session, maintenance lock or startup check is busy, wait until it
+finishes and repeat the preview. Labctl never stops a running check.
+
+The command removes the standard CLI and release links, verified releases,
+and unchanged host files created by the installer. It stops and disables
+the managed startup timer. A short receipt lists retained locations.
+No guest is contacted. Shared packages, APT settings and source checkouts
+stay in place.
+
+| Retained location, when present | Contents |
+| --- | --- |
+| `/etc/labctl` | Inventory, guest captures and local Git history |
+| `/var/log/homelab-updater` | Maintenance logs and boot reports |
+| `/var/cache/labctl` | Release check cache |
+| `/usr/local/bin/health` | Pre-existing or edited host health script |
+| `/opt/labctl/releases` | Modified or untracked releases |
+
+**Older installations.** Versions through v1.0.1 did not record file ownership.
+New installers keep a local record in `/opt/labctl/.managed-v1.json`. They
+do not claim existing files on upgrade. A changed or unverified release
+directory is preserved as a whole.
+
+If the preview flags older or customized startup units, review
+`systemctl cat homelab-postboot.timer homelab-postboot.service`. Check for
+other consumers before disabling an old timer. Unmanaged startup files stay
+on disk. Resolve unexpected links or overrides before retrying. If removal
+is interrupted and the command is missing, use `./bin/labctl self uninstall --dry-run`
+from a trusted checkout that supports uninstall. Reinstall using the same
+[installation steps](#install-with-curl) to reuse the preserved inventory.
+
 ## Next steps
 
 Run `labctl self version` to check the installed revision.

@@ -132,6 +132,8 @@ labctl update selects the host and all eligible guests by default.""")
     modes.add_parser("check", help="check for a newer published release now", allow_abbrev=False)
     modes.add_parser("version", help="show revision and release version")
     bootstrap.options(modes.add_parser("update", help="verify and install a published GitHub release", allow_abbrev=False))
+    uninstall = modes.add_parser("uninstall", help="remove managed host files and keep site data", allow_abbrev=False)
+    uninstall.add_argument("--dry-run", action="store_true", help="preview removal without changes")
     rollback = modes.add_parser("rollback", help="activate the previous local release", allow_abbrev=False)
     bootstrap.output_options(rollback)
     rollback.add_argument("--dry-run", action="store_true")
@@ -163,8 +165,15 @@ def main(root, args=None, *, managed=False):
 
 def execute(root, opt, managed):
     action = opt.action
+    from contextlib import ExitStack
+    from .execution import deployment_guard
     lifecycle.reset_cache()
+    stack = ExitStack()
     try:
+        if action == "self" and opt.operation == "uninstall":
+            from scripts import uninstall
+            return uninstall.run(opt.dry_run)
+        stack.enter_context(deployment_guard("/opt/labctl"))
         if action == "self":
             if opt.operation == "check":
                 from .notices import check
@@ -235,3 +244,5 @@ def execute(root, opt, managed):
             raise  # The CLI entry point handles closed output pipes and final flushes.
         print(f"Updater error: {error}", file=sys.stderr)
         return 2
+    finally:
+        stack.close()

@@ -42,6 +42,8 @@ an older CLI without self commands. Rollback changes code only. Preserve
 compatible site settings separately. No self command performs package
 maintenance or reboots a guest.
 
+For complete removal, see [Uninstall](install.md#uninstall).
+
 ## Release verification
 
 The default source is the upstream public GitHub repository. Without

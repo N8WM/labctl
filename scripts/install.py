@@ -15,6 +15,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import bootstrap
+from scripts import ownership
 from bootstrap import gh_ready, GITHUB_CLI_KEYRING_DIGEST
 
 SUPPORTS_VERBOSE = True
@@ -87,7 +88,7 @@ def check_idle(target):
             "Post-boot check is busy or unavailable")
 
 
-def activate(target):
+def activate(target, *, new_release=None, created=None):
     old, prev = release(CURRENT), release(PREVIOUS)
     link = CURRENT / "bin/labctl"
     require(not os.path.lexists(PUBLIC) or PUBLIC.is_symlink() and PUBLIC.readlink() == link,
@@ -117,6 +118,8 @@ def activate(target):
         validate(CURRENT.resolve())
         if old != target:
             point(PREVIOUS, old)
+        if created is not None and (new_release or created or added):
+            ownership.record(BASE, new_release, [*created, *([OVERRIDE] if added else [])])
     except BaseException:
         point(CURRENT, old)
         point(PREVIOUS, prev)
@@ -206,7 +209,7 @@ def initialize(source):
             # Enable for future boots only. Do not start the timer during installation.
             enabled = True
             subprocess.run(["systemctl","enable",TIMER.name], check=True)
-        yield
+        yield [path for path, _ in created if path != CONFIG]
     except BaseException:
         if enabled:
             subprocess.run(["systemctl","disable",TIMER.name], check=False)
@@ -362,6 +365,7 @@ def main(argv=None, *, verified=None):
             return
         lock = stack.enter_context(LOCK.open("a"))
         fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
+        new_release = None
         if args.rollback:
             require(target == release(PREVIOUS), "Rollback target changed")
         else:
@@ -371,15 +375,15 @@ def main(argv=None, *, verified=None):
                 subprocess.run(["diff","-qr","--no-dereference",source,target],check=True)
             else:
                 source.rename(target)
+                new_release = target
         if args.with_gh:
             if args.init:
                 initial_files(target)
             check_idle(target)
             setup_gh(False)
-        if args.init:
-            stack.enter_context(initialize(target))
+        created = stack.enter_context(initialize(target)) if args.init else []
         target_label = release_label(target) if modern else None
-        activate(target)
+        activate(target, new_release=new_release, created=created)
         if modern:
             action = "Rolled back to" if args.rollback else "Installed" if args.init else "Updated to"
             bootstrap.success(f"{action} {target_label}")

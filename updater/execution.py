@@ -3,12 +3,34 @@ from contextlib import contextmanager
 from copy import deepcopy
 import fcntl
 import os
+from pathlib import Path
 import selectors
 import signal
 import subprocess
 import time
 
 from . import planner
+
+
+@contextmanager
+def deployment_guard(base, *, removing=False):
+    """Keep an installed CLI or startup monitor alive between maintenance phases."""
+    if not removing and not Path(__file__).resolve().is_relative_to(Path(base)/"releases"):
+        yield
+        return
+    try:
+        fd = os.open(base, os.O_DIRECTORY | os.O_NOFOLLOW)
+    except FileNotFoundError:
+        yield
+        return
+    try:
+        try:
+            fcntl.flock(fd, (fcntl.LOCK_EX if removing else fcntl.LOCK_SH) | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise ValueError("Labctl is in use. Retry when it is idle.") from exc
+        yield
+    finally:
+        os.close(fd)
 
 
 class LockBusy(BlockingIOError):
