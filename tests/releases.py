@@ -158,6 +158,8 @@ class Init(unittest.TestCase):
             self.commands.return_value.returncode = 0
             self.assertEqual(cli.main(ROOT,["self","rollback","--dry-run"]),0)
             self.assertEqual(self.commands.call_args.args[0][-2:],["--rollback","--dry-run"])
+            self.assertEqual(cli.main(ROOT, ["self", "rollback", "-v"]), 0)
+            self.assertEqual(self.commands.call_args.args[0][-2:], ["--rollback", "--verbose"])
 
 
 class Attestations(unittest.TestCase):
@@ -269,6 +271,60 @@ class Attestations(unittest.TestCase):
             self.assertEqual(b.entry(), 0)
         self.verify.assert_called_once()
         self.stage.assert_called_once()
+
+    def test_concise_preview(self):
+        self.installed("v1.2.2")
+        self.resolve.return_value = "c"*40
+        with patch.object(sys, "stdout", new_callable=io.StringIO) as out:
+            self.assertEqual(self.invoke(), 0)
+        text = out.getvalue()
+        self.assertIn("v1.2.2 → v1.2.3", text)
+        self.assertIn("https://github.com/owner/project/releases/tag/v1.2.3", text)
+        self.assertIn("Release verified", text)
+        for hidden in ("c"*40, "/opt/labctl", "\033"):
+            self.assertNotIn(hidden, text)
+        self.assertTrue(self.verify.call_args.kwargs["capture_output"])
+
+    def test_verbose_preview(self):
+        with patch.object(sys, "stdout", new_callable=io.StringIO) as out:
+            self.assertEqual(self.invoke("-v"), 0)
+        self.assertIn(self.commit, out.getvalue())
+        self.assertIn("/opt/labctl", out.getvalue())
+        self.assertFalse(self.verify.call_args.kwargs["capture_output"])
+        self.assertIn("--verbose", self.stage.call_args.args[3])
+
+    def test_verification_diagnostic_without_verbose(self):
+        self.verify.side_effect = subprocess.CalledProcessError(
+            1, "gh", stderr=b"Signer did not match")
+        with patch.object(sys, "stdout", new_callable=io.StringIO) as out, patch.object(
+                sys, "stderr", new_callable=io.StringIO) as err, patch.object(
+                b, "confirm", side_effect=AssertionError):
+            self.assertEqual(self.invoke(), 2)
+        self.assertIn("Signer did not match", err.getvalue())
+        self.assertNotIn("Release verified", out.getvalue())
+        self.stage.assert_not_called()
+
+    def test_alternate_source_shown_before_confirmation(self):
+        with patch.object(sys, "stdout", new_callable=io.StringIO) as out, patch.object(
+                sys.stdout, "isatty", return_value=True), patch.object(
+                sys.stdin, "isatty", return_value=True), patch.dict(
+                os.environ, TERM="xterm", NO_COLOR="1"), patch("builtins.input", return_value="") as prompt:
+            self.assertEqual(cli.main(ROOT, ["self", "update", "--repo", "owner/project"]), 1)
+        self.assertIn("owner/project", out.getvalue())
+        self.assertNotIn("\033[32m", out.getvalue())
+        self.assertIn("[y/N]", prompt.call_args.args[0])
+        self.stage.assert_not_called()
+
+    def test_verbose_handoff(self):
+        with patch.object(os, "geteuid", return_value=1000), patch.object(
+                b, "confirm", return_value=True), patch.object(b, "elevate", return_value=0) as elevated:
+            self.assertEqual(cli.main(ROOT, ["self", "update", "--verbose"]), 0)
+        _, plan, data, proof = elevated.call_args.args
+        self.assertEqual(self.admin(plan, data+proof), 0)
+        self.assertEqual(self.verify.call_count, 2)
+        for call in self.verify.call_args_list:
+            self.assertFalse(call.kwargs["capture_output"])
+        self.assertEqual(self.stage.call_args.args[3], ["--verbose"])
 
     def test_verified_dry_run(self):
         self.assertEqual(self.invoke("--tag", "v1.2.3"), 0)

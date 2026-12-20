@@ -1,5 +1,6 @@
 """Exercise activation against temporary links and fake systemd only."""
 from pathlib import Path
+import io
 import sys
 import tempfile
 import unittest
@@ -13,7 +14,7 @@ class Activation(unittest.TestCase):
     def setUp(self):
         d = tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
-        root = Path(d.name)
+        root = Path(d.name).resolve()
         for name in ("RELEASES", "CURRENT", "PREVIOUS", "PUBLIC", "OVERRIDE"):
             obj = patch.object(i, name, root/name)
             obj.start()
@@ -36,6 +37,36 @@ class Activation(unittest.TestCase):
         if "ActiveState" in args:
             return "inactive"
         return "/opt/labctl/current/bin/postboot --record"
+
+    def test_validation_summary(self):
+        def suite(command, **kwargs):
+            self.assertEqual(command, ["./tests/run"])
+            kwargs["stdout"].write(b"Ran 3 tests in 0.1s\n")
+            return i.subprocess.CompletedProcess(command, 0)
+
+        for verbose in (False, True):
+            with self.subTest(verbose=verbose), tempfile.TemporaryDirectory() as stage, patch.object(
+                    i.subprocess, "run", side_effect=suite), patch.object(
+                    i, "validate") as validate, patch.object(sys, "stdout", new_callable=io.StringIO) as out:
+                source = i.build(Path(stage), (self.old, self.old.name, None), verbose=verbose)
+                validate.assert_called_once_with(source)
+                self.assertEqual("3 tests passed" in out.getvalue(), verbose)
+
+    def test_rollback_preview(self):
+        (self.old/"VERSION").write_text("v1.2.3")
+        (self.new/"VERSION").write_text("v1.2.2")
+        i.point(i.PREVIOUS, self.new)
+        with patch.object(i.os, "geteuid", return_value=0), patch.object(
+                i.os, "umask"), patch.object(i.shutil, "which", return_value=True), patch.object(
+                i, "CONFIG", self.old/"VERSION"), patch.object(i, "validate") as validate, patch.object(
+                i, "activate", side_effect=AssertionError), patch.object(
+                sys, "stdout", new_callable=io.StringIO) as out:
+            i.main(["--rollback", "--dry-run"])
+        validate.assert_called_once_with(self.new)
+        self.assertIn("v1.2.3 → v1.2.2", out.getvalue())
+        self.assertIn("Validation passed", out.getvalue())
+        self.assertNotIn("Rolled back", out.getvalue())
+        self.assertNotIn(str(self.new), out.getvalue())
 
     def test_restore_failed_switch(self):
         with patch.object(i,"validate",side_effect=SystemExit("failed")), self.assertRaises(SystemExit):

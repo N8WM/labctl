@@ -17,16 +17,24 @@ and exit successfully without downloading assets or changing the rollback target
 ## Preview and install
 
 Run `labctl self update --dry-run` to verify the release and test it without
-activation. Review the proposed revision, then run `labctl self update` and
+activation. Review the version change and release notes, then run `labctl self update` and
 confirm. Finish any active maintenance session before switching releases.
 Check `labctl self version` and `labctl health` afterward.
+
+Use `labctl self update --dry-run -v` to see the exact revision, verifier
+output, paths and test counts. The same checks run in concise mode.
+Verification failures stop the update and show diagnostic information
+automatically. Press Enter at `[y/N]` to decline.
+
+The installed version handles the download and confirmation. When upgrading
+from an older version, you may see its original output until the next run.
 
 ## Roll back
 
 Run `labctl self rollback --dry-run` and verify the displayed target. If it
 is the revision you want, run `labctl self rollback` and confirm. This needs
 a previous local installation. A fresh install has no rollback target.
-Verify the active revision afterward.
+Add `--verbose` to see the exact target path. Verify the active revision afterward.
 
 Local development installs may have only a commit revision. The equivalent source
 command is `./install.sh --rollback`. Keep it available if rolling back to
@@ -55,7 +63,7 @@ automatic retry using SSH signatures or unsigned checksums.
 After verification Labctl checks the tag again, rejects unsafe archive
 entries and checks VERSION. The privileged installer stages the verified
 source directly and runs the same isolated tests and validation used for
-local builds. A root dry run ends here. Review the commit and run
+local builds. A root dry run ends here. Review the target and run
 `labctl self update` to activate. To pin a version, pass `--tag` with
 the same release tag to both commands. The
 live command verifies the download again and checks the active release

@@ -14,8 +14,10 @@ import tempfile
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import bootstrap
 from bootstrap import gh_ready, GITHUB_CLI_KEYRING_DIGEST
 
+SUPPORTS_VERBOSE = True
 BASE = Path("/opt/labctl")
 RELEASES = BASE / "releases"
 CURRENT = BASE / "current"
@@ -126,7 +128,13 @@ def activate(target):
         raise
 
 
-def build(stage, verified):
+def release_label(path):
+    marker = path/"VERSION"
+    tag = marker.read_text().strip() if marker.is_file() else ""
+    return tag if bootstrap.STABLE.fullmatch(tag) else path.name[:12]
+
+
+def build(stage, verified, *, verbose=False):
     directory, rev, _ = verified
     require(re.fullmatch("[0-9a-f]{40}", rev), "Invalid source revision")
     source = shutil.copytree(directory, stage/rev)
@@ -134,9 +142,10 @@ def build(stage, verified):
     with tempfile.TemporaryFile() as log:
         if subprocess.run(["./tests/run"],cwd=source,stdout=log,stderr=log).returncode:
             log.seek(0)
-            raise SystemExit(log.read().decode(errors="replace")[-1800:])
-        log.seek(0)
-        print(sum(int(s.split()[1]) for s in log if s.startswith(b"Ran ")), "tests passed")
+            raise SystemExit("Validation failed.\n" + log.read().decode(errors="replace")[-1800:])
+        if verbose:
+            log.seek(0)
+            print(" ", sum(int(s.split()[1]) for s in log if s.startswith(b"Ran ")), "tests passed")
     for item in source.iterdir():
         if item.name not in ("bin","updater","docs","LICENSE","README.md", "CONTRIBUTING.md","REVISION","systemd","examples","scripts","bootstrap.py","VERSION"):
             if item.is_dir():
@@ -290,6 +299,12 @@ def main(argv=None, *, verified=None):
     mode.add_argument("--init", action="store_true", help="provision missing site files and boot units")
     parser.add_argument("--with-gh", action="store_true", help="configure GitHub's APT source and install gh")
     parser.add_argument("--dry-run", action="store_true")
+    # A running v1.0.1 self-updater still has its original bootstrap loaded.
+    modern = hasattr(bootstrap, "output_options")
+    if modern:
+        bootstrap.output_options(parser)
+    else:
+        parser.set_defaults(verbose=False)
     args = parser.parse_args(argv)
     if not verified and not args.rollback:
         from bootstrap import entry
@@ -312,16 +327,29 @@ def main(argv=None, *, verified=None):
         if args.rollback:
             target = release(PREVIOUS)
             require(target, "No previous release")
-            validate(target)
-            from bootstrap import confirm
-            if not confirm("Rollback", target.name[:12], False, args.dry_run):
+            current = release(CURRENT)
+            label = release_label(target)
+            before = release_label(current) if current else None
+            if before == label:
+                before, label = current.name[:12], target.name[:12]
+            bootstrap.heading(label, before)
+            with bootstrap.progress("Validating rollback", "Validation passed"):
+                validate(target)
+            if not bootstrap.confirm("Roll back", str(target) if args.verbose else "",
+                                     False, args.dry_run, verbose=args.verbose):
                 sys.exit("Cancelled")
         else:
             if not args.dry_run:
                 RELEASES.mkdir(parents=True, exist_ok=True)
             stage = Path(stack.enter_context(tempfile.TemporaryDirectory(
                 dir="/tmp" if args.dry_run else RELEASES)))
-            source = build(stage, verified)
+            if modern:
+                with bootstrap.progress("Validating installation", "Validation passed",
+                                        verbose=args.verbose):
+                    source = build(stage, verified, verbose=args.verbose)
+            else:
+                print("  Validating installation...", flush=True)
+                source = build(stage, verified, verbose=True)
             target = RELEASES/source.name
         if args.dry_run:
             if args.init:
@@ -329,7 +357,8 @@ def main(argv=None, *, verified=None):
                     print("Would create", dest)
             if args.with_gh:
                 setup_gh(True)
-            print("Validated without switching", target)
+            if args.verbose:
+                print("  Validated", target)
             return
         lock = stack.enter_context(LOCK.open("a"))
         fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -349,8 +378,13 @@ def main(argv=None, *, verified=None):
             setup_gh(False)
         if args.init:
             stack.enter_context(initialize(target))
+        target_label = release_label(target) if modern else None
         activate(target)
-        print("Active", target)
+        if modern:
+            action = "Rolled back to" if args.rollback else "Installed" if args.init else "Updated to"
+            bootstrap.success(f"{action} {target_label}")
+        if args.verbose or not modern:
+            print("  Active", target)
 
 
 if __name__ == "__main__":
