@@ -34,7 +34,11 @@ machine. Avoid testing changes against live guests.
 
 ## Open a pull request
 
-Target `main` and link the issue. Explain what changed, how you tested it
+Target `main` and link the issue. For release notes, maintainers label the
+pull request itself with the most relevant category (`bug`, `enhancement`,
+`documentation` or `testing`). Unclassified changes appear under **Other changes**.
+
+Explain what changed, how you tested it
 and what remains unverified. Review the complete diff and wait for the
 required `test` check. Maintainers use rebase merges. A merged change
 becomes available to release users when a maintainer [publishes a release](https://github.com/N8WM/labctl/releases).

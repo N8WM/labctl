@@ -441,7 +441,7 @@ class Packaging(unittest.TestCase):
         root.start()
         self.addCleanup(root.stop)
         self.git("init", "-q")
-        for name in (*export.PATHS, *export.WORKFLOWS, "VERSION", "guests/private"):
+        for name in (*export.PATHS, *export.GITHUB_FILES, "VERSION", "guests/private"):
             path = self.repo/name
             path.parent.mkdir(parents=True, exist_ok=True)
             if name in ("bin", "scripts", "docs", "tests", "updater", "examples", "systemd"):
@@ -476,7 +476,7 @@ class Packaging(unittest.TestCase):
         with tarfile.open(source) as archive:
             self.assertIn("LICENSE", archive.getnames())
             self.assertIn("CONTRIBUTING.md", archive.getnames())
-            self.assertTrue(set(self.export.WORKFLOWS).issubset(archive.getnames()))
+            self.assertTrue(set(self.export.GITHUB_FILES).issubset(archive.getnames()))
 
     def test_bad_version_or_dirty_tree(self):
         for invalid in ("v1.2.4", "../bad", "v01.2.3"):
