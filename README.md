@@ -13,7 +13,8 @@ curl -fsSL https://raw.githubusercontent.com/N8WM/labctl/main/install.sh | bash
 ```
 
 For a local checkout, a specific version or optional manual verification,
-see the [installation guide](docs/install.md).
+see the [installation guide](docs/install.md). To remove Labctl while
+keeping your site data, see [Uninstall](docs/install.md#uninstall).
 
 ## Setup
 

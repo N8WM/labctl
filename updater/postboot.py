@@ -267,5 +267,7 @@ def main(args):
             return 16
         return probe(guest,socket.gethostname().split(".")[0])
     if args in (["--check"],["--record"]):
-        return run(args==["--record"])
+        from .execution import deployment_guard
+        with deployment_guard("/opt/labctl"):
+            return run(args==["--record"])
     return 2
