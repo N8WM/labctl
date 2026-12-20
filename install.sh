@@ -8,7 +8,7 @@ else
     set -euo pipefail
     umask 077
     url=https://raw.githubusercontent.com/N8WM/labctl/main/bootstrap.py
-    digest=00d6efcecb1fe4e59549f0763d36c90261ee2bd24f0fd0fc0b4b6b8d9f345c60
+    digest=57919afa566a4d5dfd3b89cbf77660099cd2465a8afcea3708b132bf66c1a4e1
     case " $* " in
         *" --dry-run "*|*" --help "*|*" -h "*) exec </dev/null ;;
         *)

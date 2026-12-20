@@ -133,6 +133,7 @@ labctl update selects the host and all eligible guests by default.""")
     modes.add_parser("version", help="show revision and release version")
     bootstrap.options(modes.add_parser("update", help="verify and install a published GitHub release", allow_abbrev=False))
     rollback = modes.add_parser("rollback", help="activate the previous local release", allow_abbrev=False)
+    bootstrap.output_options(rollback)
     rollback.add_argument("--dry-run", action="store_true")
     add("version", "Show the installed revision and configuration path", machine=False)
     add("status", "Show the managed maintenance session")
@@ -172,7 +173,11 @@ def execute(root, opt, managed):
                 return bootstrap.update(opt)
             if opt.operation == "rollback":
                 cmd = ["/usr/bin/python3", "-IB", str(root/"scripts/install.py"), "--rollback"]
-                return subprocess.run(cmd + (["--dry-run"] if opt.dry_run else [])).returncode
+                if opt.dry_run:
+                    cmd.append("--dry-run")
+                if opt.verbose:
+                    cmd.append("--verbose")
+                return subprocess.run(cmd).returncode
             action = "version"
         if action == "version":
             marker = root / "REVISION"

@@ -76,9 +76,17 @@ The installer still verifies the release archive separately.
 
 ## Permissions and confirmation
 
-The bootstrap, checkout installer and self-update show the source,
-destination and proposed setup before asking `Proceed? [y/N]`. Press
-Enter to decline. Live installs require an interactive terminal.
+Review the target version, release notes and any proposed setup or dependency
+changes before confirming. A local checkout shows the source commit instead.
+At the `[y/N]` prompt, press Enter to decline. Live installs require a terminal.
+
+Add `-v` or `--verbose` for verification details, paths, revisions and test
+counts when available. For example, preview a local build with
+`./install.sh --init --dry-run -v` or a published release with
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/N8WM/labctl/main/install.sh | bash -s -- --dry-run --verbose
+```
 
 - **Regular administrator.** Preparation runs with your permissions. After
   approval the installer invokes sudo once. Sudo handles authentication
