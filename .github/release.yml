@@ -1,0 +1,14 @@
+changelog:
+  exclude:
+    labels: [release-prep]
+  categories:
+    - title: Fixed
+      labels: [bug]
+    - title: Features and improvements
+      labels: [enhancement]
+    - title: Documentation
+      labels: [documentation]
+    - title: Testing
+      labels: [testing]
+    - title: Other changes
+      labels: ['*']

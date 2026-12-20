@@ -21,8 +21,8 @@ pass the exact committed VERSION as a second argument, for example
 `./scripts/check-package /tmp/labctl-build "$(cat VERSION)"`. The snapshot label is
 reserved for tests. Byte equality is checked within one build environment.
 
-The source export includes the two reviewed workflow files.
-Release packages omit those workflows, Git metadata and site data.
+The source export includes the reviewed workflows and release notes configuration.
+Release packages omit GitHub configuration, Git metadata and site data.
 Self-update stages this archive only after provenance verification.
 The direct `./install.sh` workflow still requires a clean Git checkout.
 
@@ -58,6 +58,18 @@ After approval, push only the reviewed tag with
 `git push origin "refs/tags/$tag"`. Never move a
 published tag. Tag signatures are optional. The release workflow attests
 the archive used by clients.
+
+## Release notes
+
+Use a dedicated branch such as `release/v1.2.3` in this repository for
+version preparation. Opening or reopening its pull request against `main`
+adds `release-prep`. Check the label before merging. Apply it manually if
+you use another branch name. Keep user-facing changes in separate PRs.
+
+GitHub uses `.github/release.yml` to group merged pull requests by label.
+It excludes `release-prep` even when another label is present. Review
+**Other changes** for missing labels and edit the draft for readers before
+publishing. Changes to labels do not rewrite an existing draft.
 
 ## GitHub Actions
 

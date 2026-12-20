@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 PATHS = (".gitignore", "LICENSE", "README.md", "CONTRIBUTING.md", "install.sh", "bootstrap.py", "bin", "docs", "examples",
          "scripts", "systemd", "tests", "updater")
 
-WORKFLOWS = (".github/workflows/ci.yml", ".github/workflows/release.yml")
+GITHUB_FILES = (".github/release.yml", ".github/workflows/ci.yml",
+                ".github/workflows/release.yml", ".github/workflows/release-prep.yml")
 
 
 def export(dest, package=None):
@@ -25,7 +26,7 @@ def export(dest, package=None):
     tree = git("rev-parse", "HEAD^{tree}")
     paths = list(PATHS)
     if package is None:
-        paths.extend(WORKFLOWS)
+        paths.extend(GITHUB_FILES)
     elif package != "snapshot":
         sys.path.insert(0, str(ROOT))
         from bootstrap import version
@@ -45,7 +46,7 @@ def export(dest, package=None):
         with tarfile.open(archive) as tar:
             for item in tar:
                 name = Path(item.name)
-                if not package and (name.as_posix() in WORKFLOWS and item.isfile()
+                if not package and (name.as_posix() in GITHUB_FILES and item.isfile()
                                     or name.as_posix() in (".github", ".github/workflows") and item.isdir()):
                     continue
                 if (not (item.isdir() or item.isfile()) or name.is_absolute() or ".." in name.parts
