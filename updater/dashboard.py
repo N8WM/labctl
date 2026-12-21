@@ -62,7 +62,7 @@ class Dashboard:
         self.live = (not machine and bool(self.planned) and sys.stdout.isatty()
                      and os.environ.get("TERM", "") not in ("", "dumb"))
         self.thread = None
-        self.plain = not self.live and phase != "HEALTH" and not machine
+        self.plain = not self.live and phase not in ("HEALTH", "PREFLIGHT") and not machine
 
     def set(self, name, state, *, value="", duration=None):
         with self.lock:

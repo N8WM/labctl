@@ -103,7 +103,7 @@ def scheduled():
             if report["error"]:
                 raise ValueError(report["error"])
             rows = [row for row in report["items"] if row["status"] == "planned"]
-            checks.apply(report, guests, services=True, post_update=True)
+            checks.apply(report, guests, services=True)
             process(data, report["node"], rows, int(time.time()))
     except execution.LockBusy:
         return

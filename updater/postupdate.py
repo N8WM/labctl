@@ -37,7 +37,7 @@ def run(tasks):
                 if state != "planned":
                     row["detail"] = "guest state " + state
                     board.set(name, "checking")
-            checks.apply(dict(items=waiting), guests, services=True, post_update=True,
+            checks.apply(dict(items=waiting), guests, services=True,
                          progress=progress, deadline=deadline)
             retry = []
             for row in waiting:
