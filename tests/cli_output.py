@@ -42,7 +42,7 @@ def invoke(*args, stdout=subprocess.PIPE, stdin=None):
 
 class OutputTests(unittest.TestCase):
     def test_reports(self):
-        for args in (["list"], ["plan"], ["health"], ["pending"], ["history"],
+        for args in (["list"], ["plan"], ["preflight"], ["health"], ["pending"], ["history"],
                      ["history", "--boots"], ["status"]):
             for flags in ([], ["--json"]):
                 with self.subTest(args=args, flags=flags), tempfile.TemporaryFile() as output:

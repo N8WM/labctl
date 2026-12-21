@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from updater import checks, inventory, transports, planner, cli
+from updater import checks, inventory, transports, planner, cli, jobs, host
 
 LXC = inventory.Guest("example", 901, "lxc")
 SSH = replace(LXC, transport="ssh", address="192.0.2.8", user="tester")
@@ -81,20 +81,20 @@ class Checks(unittest.TestCase):
         rows.append(dict(name="parked", status="stopped"))
         seen = []
 
-        def probe(guest):
+        def probe(guest, report):
             if guest.name == "first":
                 self.assertTrue(waiting.wait(5))
             if guest.name == "second":
                 raise subprocess.TimeoutExpired("fixture", 1)
-            return "passed", "ok"
+            return "failed" if guest.name == "third" else "ready"
 
         def tick(name, state):
             seen.append((name, state))
             if name == "second" and state == "unknown":
                 waiting.set()
 
-        with patch.object(checks, "guest_check", side_effect=probe), patch.object(
-                checks.health, "status", side_effect=lambda g, cb: "failed" if g.name=="third" else "ready"):
+        with patch.object(checks, "guest_check", side_effect=AssertionError), patch.object(
+                checks.health, "status", side_effect=probe):
             checks.apply(dict(items=rows), guests, services=True, progress=tick)
         self.assertLess(seen.index(("second","unknown")), seen.index(("first","passed")))
         for row in rows[:3]:
@@ -118,12 +118,14 @@ class Checks(unittest.TestCase):
             script.write_text(f'#!/bin/sh\necho "$@" >> {marker}\nexit 17\n')
             script.chmod(0o700)
             digest = hashlib.sha256(script.read_bytes()).hexdigest()
-            def run(files):
-                argv = checks.probe(replace(LXC, check_files=files))
+            def run(files, pin=""):
+                argv = checks.probe(replace(LXC, check_files=files, prepare_sha256=pin))
                 argv[2] = argv[2].replace("/usr/local/bin/", path+"/")
                 self.assertNotIn("/usr/local/bin", argv[2])
                 return subprocess.run(argv, capture_output=True, timeout=5).returncode
             self.assertEqual(run({}), 0)
+            self.assertEqual(run({}, digest), 0)
+            self.assertEqual(run({}, "0"*64), 44)
             self.assertEqual(run({"update": "0"*64}), 44)
             self.assertEqual(run({"update": digest, "backup": digest}), 44)
             self.assertFalse(marker.exists())
@@ -131,6 +133,65 @@ class Checks(unittest.TestCase):
             self.assertEqual(marker.read_text(), "--check-only\n")
             script.chmod(0o600)
             self.assertEqual(run({}), 41)
+
+    def test_preflight_scope_and_independent_health(self):
+        reviewed = replace(QGA, name="box", id=902, check_files={"update": "a"*64})
+        guests = [LXC, reviewed, replace(SSH, name="off", id=903, enabled=False)]
+        rows = [dict(name=g.name, vmid=g.id, type="lxc" if g == LXC else "qemu",
+                     status="running", node="local") for g in guests]
+        def call(*args, expected=0):
+            with patch.object(sys, "stdout", io.StringIO()) as output:
+                self.assertEqual(cli.main(ROOT, [*args, "--json"]), expected)
+                return json.loads(output.getvalue())
+
+        with patch.object(inventory, "load", return_value=guests), patch.object(
+                planner, "resources", return_value=rows), patch.object(
+                planner.socket, "gethostname", return_value="local"), patch.object(
+                host, "local_node", return_value=True) as local, patch.object(
+                checks, "host_check", return_value=("passed", "clean")) as audit, patch.object(
+                transports, "run", return_value=0) as run, patch.object(
+                checks.health, "status", return_value="basic") as health, patch.object(
+                subprocess, "Popen", side_effect=AssertionError):
+            report = call("preflight")
+            self.assertEqual(report["mode"], "preflight")
+            self.assertEqual([r["status"] for r in report["items"]], ["passed","basic","passed","disabled"])
+            audit.assert_called_once_with()
+            health.assert_not_called()
+            self.assertEqual(run.call_count, 2)
+            run.reset_mock()
+            run.return_value = 44
+            failed = call("preflight", "--group", "vm", expected=1)["items"]
+            self.assertEqual([r["status"] for r in failed], ["failed", "disabled"])
+            self.assertIn("review required", failed[0]["detail"])
+            run.assert_called_once()
+            self.assertEqual(run.call_args.args[1], checks.probe(reviewed))
+            run.reset_mock()
+            result = call("health", "box")
+            self.assertEqual(result["mode"], "check")
+            self.assertEqual(result["items"][0]["detail"], "reachable only")
+            health.assert_called_once()
+            run.assert_not_called()
+            local.return_value = False
+            self.assertEqual(call("preflight", "host", expected=1)["items"][0]["status"], "failed")
+            audit.assert_called_once_with()
+
+    def test_preflight_transport_failure_is_unknown(self):
+        row = dict(name=SSH.name, status="planned")
+        with patch.object(transports, "run", side_effect=transports.TransportError("offline")) as run:
+            checks.apply(dict(items=[row]), [SSH])
+        run.assert_called_once()
+        self.assertEqual((row["status"], row["detail"]), ("unknown", "offline"))
+
+    def test_update_rechecks_after_successful_manual_probe(self):
+        guest = replace(SSH, check_files={"update": "b"*64})
+        with patch.object(transports, "run", return_value=0) as direct, patch.object(
+                jobs, "dispatch", return_value=44) as dispatch:
+            self.assertEqual(checks.guest_check(guest)[0], "passed")
+            log = []
+            self.assertEqual(jobs.verify(guest, log.append), 44)
+            dispatch.assert_called_once()
+            self.assertEqual(dispatch.call_args.args[1], direct.call_args.args[1])
+            self.assertIn(b"review required", b"".join(log))
 
     def test_invalid_review(self):
         for files in ({"backup":"0"*64},{"update":True},{"update":"0"*64,"../bad":"0"*64}):
@@ -168,7 +229,11 @@ class Checks(unittest.TestCase):
 
     @patch.object(transports,"run")
     def test_failure_continues(self, run):
-        run.side_effect=[subprocess.TimeoutExpired("x",10),17,0]
+        def result(guest, argv, timeout):
+            if guest.name == "one":
+                raise subprocess.TimeoutExpired("x", 10)
+            return 17 if guest.name == "two" else 0
+        run.side_effect = result
         guests=[replace(LXC,name=n,id=i) for i,n in enumerate(["one","two","three"],900)]
         rows=[dict(name=g.name,status="planned") for g in guests]
         checks.apply(dict(items=rows),guests)

@@ -41,6 +41,7 @@ Reboots require separate confirmation.
 | Task | Command |
 | --- | --- |
 | Preview all targets | `labctl plan` |
+| [Check maintenance readiness](docs/health.md#preflights) | `labctl preflight` |
 | Check pending reboots and packages | `labctl pending` |
 | Rejoin a maintenance session | `labctl attach` |
 | [Scheduled health checks](docs/health.md#scheduled-checks) | `labctl monitor status` |

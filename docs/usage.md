@@ -23,9 +23,13 @@ without running its update.
 ```sh
 labctl status
 labctl plan web --packages
+labctl preflight web
 labctl health web -v
 labctl pending web
 ```
+
+[Preflight](health.md#preflights) checks update readiness. Health checks
+service availability. Updates always run their own preflight.
 
 Check for an existing session first. A new update command rejoins it without
 adding targets. Check the [health results](health.md#post-update-health) and [pending work](reports.md)
@@ -227,7 +231,7 @@ results see `labctl history --boots`.
 
 ## Live dashboard
 
-Interactive preparation, updates and health checks share one temporary
+Interactive preparation, updates, preflights and health checks share one temporary
 terminal view. The header shows the phase, resolved targets out of the
 planned total and elapsed time. Stopped and disabled guests stay outside
 the count. During preparation, UPGRADES counts APT upgrades. The approval
@@ -237,6 +241,7 @@ screen also shows additions, estimated download sizes and possible outages.
 | --- | --- |
 | PREPARING | Queued, checking, then ready or unavailable. A required preview failure blocks approval. |
 | UPDATE | Preflight, updating, then verifying while Labctl collects final observations. Complete means the job succeeded. |
+| PREFLIGHT | Checking, then maintenance readiness for each target. |
 | HEALTH | Checking, then the health result. The final table includes any useful failure details. |
 
 While a row says `updating`, its spinner advances only when Labctl receives
@@ -254,7 +259,7 @@ The temporary view closes before approval, reboot decisions or final reports.
 Long batch details open in less with colors preserved. Use Space to page,
 the arrow keys to scroll, / to search and q to return to the preview.
 Short details and terminals without a pager use inline text.
-Plain terminals get line output. Redirected health reports and JSON have
+Plain terminals get line output. Redirected health and preflight reports and JSON have
 no live display. NO_COLOR suppresses color and emphasis.
 
 Raw updater output goes directly to the private output.log in each target's
@@ -269,7 +274,7 @@ views deduplicate guest names in inventory order. Use distinct names for an
 update. The targets `host` and `guests` each stand alone.
 
 Use --group with lxc or vm to filter
-list, plan (including --packages), health or pending. These groups
+list, plan (including --packages), preflight, health or pending. These groups
 follow inventory transport automatically. They exclude the
 host and preserve ordering and normal eligibility checks. An empty group
 stays empty. Group selection cannot launch maintenance, attach to a session,

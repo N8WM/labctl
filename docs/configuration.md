@@ -69,7 +69,7 @@ Install and review `/usr/local/bin/update` inside the guest. This executable
 defines what gets updated, including any application or container work.
 Labctl leaves guest scripts and access permissions to the operator.
 For service checks, add [`/usr/local/bin/health`](health.md#guest-health).
-Without it, a `basic` result confirms access and update prerequisites only.
+Without it, a `basic` health result confirms connectivity only.
 
 ## Verify access
 
@@ -78,6 +78,7 @@ Set `enabled = true` when ready. Substitute your guest’s name for `web`.
 ```sh
 labctl list
 labctl plan web
+labctl preflight web
 labctl health web -v
 labctl plan web --packages
 ```
@@ -100,7 +101,7 @@ Never include shell commands, credentials or private configuration.
 
 ## Optional checks and fresh previews
 
-Optional deeper checks require reviewing the installed wrapper's check-only
+Deeper [preflight checks](health.md#preflights) require reviewing the installed wrapper's check-only
 path, including any helper it calls. Add `[guest.check_files]` immediately under
 the entry with update set to its lowercase SHA-256 and any additional reviewed
 helper basenames mapped to their digests under /usr/local/bin.

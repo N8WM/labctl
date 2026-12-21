@@ -21,8 +21,11 @@ and maintenance lock as the installed command on that host.
 
 ## Transport adapters
 
-`labctl health` uses direct probes. An internal rehearsal (jobs.trial) runs the same reviewed probes
-through the batch engine, including the detached QGA worker. Rehearsals
+`labctl health` uses the same service probes as scheduled and post-update
+checks. `labctl preflight` uses the host audit and guest probe shared with
+`jobs.verify`. Standalone probes use direct transports. Maintenance and
+internal rehearsals (`jobs.trial`) stream output through the batch engine,
+including the detached QGA worker. Rehearsals
 share the host maintenance lock, recheck guest identity and state, and skip
 stopped or disabled targets. Basic probes confirm availability only. See
 [preflight coverage](../health.md#preflights) for the distinction.

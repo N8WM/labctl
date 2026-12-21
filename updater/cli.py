@@ -12,31 +12,31 @@ from . import dashboard, checks, findings, inventory, lifecycle, planner, sessio
 
 
 def display(report, *, verbose=False):
-    health = report["mode"] == "check"
+    checking = report["mode"] in ("check", "preflight")
     width = max(24, shutil.get_terminal_size().columns - 1)
-    title = "HEALTH" if health else report["mode"].upper()
+    title = "HEALTH" if report["mode"] == "check" else report["mode"].upper()
     print(terminal.style(f"{report['node']}  /  {title}", "1"))
     if not report["items"]:
         print("No matching guests.")
         return
     name_width = max(6, *(len(r["name"]) for r in report["items"]))
     id_width = max(2, *(len(str(r["id"] or "-")) for r in report["items"]))
-    labels = {"passed": "pass", "failed": "fail"} if health else {}
+    labels = {"passed": "pass", "failed": "fail"} if checking else {}
     states = [labels.get(r["status"], r["status"]) for r in report["items"]]
     state_width = max(5, *map(len, states))
-    via_colors = terminal.VIA if health else {}
-    state_colors = {"pass": "1;32", "fail": "1;31"} if health else {}
+    via_colors = terminal.VIA if checking else {}
+    state_colors = {"pass": "1;32", "fail": "1;31"} if checking else {}
 
     def cell(value, size, code):
         return (terminal.style(value, code) if code else value) + " " * (size - len(value))
 
     def prefix(name, ident, via, state, *, header=False):
-        target = cell(name, name_width, "1" if health and not header else None)
+        target = cell(name, name_width, "1" if checking and not header else None)
         route = cell(via, 5, via_colors.get(via))
         status = cell(state, state_width, state_colors.get(state))
         return f"{target}  {ident:>{id_width}}  {route}  {status}  "
 
-    if health:
+    if checking:
         details = ["" if row["status"] in ("passed", "stopped", "disabled")
                    else row.get("detail", "").strip() for row in report["items"]]
         label = "DETAIL" if any(details) else ""
@@ -53,12 +53,12 @@ def display(report, *, verbose=False):
         via = item["transport"]
         if stacked:
             print()
-            print(terminal.field("Target", item["name"], value_code="1" if health else None))
+            print(terminal.field("Target", item["name"], value_code="1" if checking else None))
             route = terminal.field("ID / Via", f"{item['id'] or '-'} / {via}")
             print(route.removesuffix(via) + cell(via, len(via), via_colors.get(via)))
             print(terminal.field("State", state, value_code=state_colors.get(state)))
             if detail:
-                print(terminal.field("Detail" if health else "May interrupt", detail))
+                print(terminal.field("Detail" if checking else "May interrupt", detail))
         else:
             left = prefix(item["name"], item["id"] or "-", via, state)
             lines = textwrap.wrap(detail, width=width-len(base), break_on_hyphens=False) if detail else [""]
@@ -119,7 +119,8 @@ labctl update selects the host and all eligible guests by default.""")
     plan = add("plan", "Preview work and possible interruptions", targets=scope, group=True)
     plan.add_argument("--packages", action="store_true", help="simulate APT using cached indexes")
     add("list", "List inventory without querying guests", targets=scope, group=True)
-    health = add("health", "Check connectivity, preflights and service readiness", targets=scope, group=True)
+    add("preflight", "Check maintenance readiness without starting updates", targets=scope, group=True)
+    health = add("health", "Check connectivity and service readiness", targets=scope, group=True)
     health.add_argument("-v", "--verbose", action="store_true", help="show each service check and reason")
     add("pending", "Inspect reboot flags, cached APT candidates and holds", targets=scope, group=True)
     history = add("history", "Review recorded runs", targets="optional target names")
@@ -244,9 +245,9 @@ def execute(root, opt, managed):
         if action == "pending":
             from . import pending
             return pending.report(report, guests, opt.json)
-        if action == "health":
-            with dashboard.Dashboard(report, "HEALTH", machine=opt.json) as board:
-                checks.apply(report, guests, services=True, progress=board.set)
+        if action in ("health", "preflight"):
+            with dashboard.Dashboard(report, action.upper(), machine=opt.json) as board:
+                checks.apply(report, guests, services=action == "health", progress=board.set)
         if opt.json:
             print(json.dumps(report, indent=2))
         else:

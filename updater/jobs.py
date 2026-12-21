@@ -87,7 +87,11 @@ def verify(guest, emit):
         if status != "passed":
             emit(("  " + message + "\n").encode())
         return 0 if status == "passed" else 1
-    return dispatch(guest, checks.probe(guest), emit, 360 if guest.check_files else 30)
+    code = dispatch(guest, checks.probe(guest), emit, 360 if guest.check_files else 30)
+    if code:
+        _, reason = checks.guest_result(guest, code)
+        emit((reason + "\n").encode())
+    return code
 
 
 def trial(guests, targets, *, emit, stop_requested):

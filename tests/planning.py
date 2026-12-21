@@ -26,7 +26,7 @@ class CommandTests(unittest.TestCase):
                 self.assertEqual(cli.main(ROOT, []), 0)
                 usage = out.getvalue()
             self.assertIn("host and all eligible guests", usage)
-            for name in "update plan list health pending history status attach".split():
+            for name in "update plan list health preflight pending history status attach".split():
                 self.assertIn(name, usage)
                 with self.subTest(name=name), patch.object(sys, "stdout", io.StringIO()) as out:
                     with self.assertRaises(SystemExit) as result:
@@ -63,7 +63,7 @@ class CommandTests(unittest.TestCase):
         with patch.object(inventory,"load",return_value=[G]), patch.object(
                 planner,"resources",return_value=[ROW]), patch.object(
                 planner.socket,"gethostname",return_value="local"), patch.object(
-                cli.checks,"guest_check",return_value=("basic","connected")), patch.object(
+                cli.checks,"guest_check",side_effect=AssertionError), patch.object(
                 cli.checks.health,"status",side_effect=probe) as check:
             for flag in ("", "-v", "--verbose", "--json"):
                 check.reset_mock()

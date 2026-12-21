@@ -53,7 +53,41 @@ for file locations and rollback behavior.
 
 ## Preflights
 
-Run `labctl health` for the host and all eligible guests.
+Use `labctl health` to check services and `labctl preflight` to check
+maintenance readiness. Run either without targets for the host and all
+eligible guests.
+
+```sh
+labctl preflight web
+labctl preflight host
+labctl preflight --group vm --json
+```
+
+- **Host** checks that the command runs as root on the local Proxmox
+  node and runs `dpkg --audit`.
+- **Basic guest check** verifies access, the updater executable and, for
+  non-root VM accounts, the account and sudo permission. Labctl verifies
+  a configured `prepare_sha256` fingerprint without executing the updater.
+  A `basic` result means the wrapper itself was not tested.
+- **Reviewed guest check** verifies every digest in
+  [`check_files`](configuration.md#optional-checks-and-fresh-previews) before
+  running `/usr/local/bin/update --check-only`. Only enroll wrappers whose
+  check mode is read-only. A changed or unreadable file fails the check.
+
+Preflight does not request an APT refresh, apply changes or grant approval.
+`labctl update` always checks again before dispatch. There is no requirement
+to run a separate preflight first.
+
+**Migrating automation from v1.1 and earlier.** Use `labctl preflight --json`
+for updater readiness (mode `preflight`). Run `labctl health --json` as well
+if both results matter. The health runner no longer invokes updater
+preflight. A guest's own health script may still call its own checks.
+
+## Reading results
+
+Both commands check eligible targets once. A `basic` result or a skipped
+target does not by itself cause a nonzero exit. Inspect individual results
+when a full check is required.
 Up to four targets run concurrently. The dashboard count advances once
 per completed target, including failures. Skipped targets stay in the final
 table but do not count toward progress. Results retain inventory order.
@@ -63,12 +97,12 @@ a failed check or missing health script. Passed, stopped and disabled rows
 show only their state. Health rows and totals use pass and fail. On color terminals,
 targets are bold, pass is bold green and fail is bold red. LXC uses cyan,
 SSH magenta and QGA bright blue. Local and other states stay plain.
-JSON keeps the original passed and failed values and full details. Add `-v`
+JSON keeps the original passed and failed values and full details. For `health`, add `-v`
 or `--verbose` to see each reported check and the count passed. For example,
 `labctl health app -v` shows the configured checks.
 The formatting uses the same receipt without repeating any probes.
 Guests with no receipt have no per-service breakdown. For automation,
-use `--json` alone. The existing JSON mode value remains `check`.
+use `--json` alone. The health JSON mode remains `check`.
 Host inspection validates the local /usr/local/bin/health JSON receipt.
 Include a package audit and relevant management services in the host check.
 Checking unit state alone does not verify network reachability.
@@ -77,11 +111,9 @@ preflight remains a separate package audit, so service checks do not block
 repairs. No package refresh or upgrade is requested during inspection. Each
 guest must pass the planner's identity and availability checks before contact.
 
-- **basic** confirms guest access and an executable /usr/local/bin/update.
-  Non-root VM accounts also need a successful noninteractive sudo permission
-  lookup. Basic means no optional health script was found.
-- **passed** indicates a passing host receipt or successful reviewed guest check.
-  The health command also runs the [guest health script](health.md#guest-health).
+- For `health`, **basic** confirms connectivity only. No optional health
+  script was found. **passed** means the host receipt or
+  [guest health script](#guest-health) passed.
   Use `labctl health guests --json` for individual check results and optional
   reasons in [health receipts](health.md#service-receipts).
   A guest may check service readiness, storage mounts or application access.
@@ -162,7 +194,6 @@ recognizes JSON by an opening brace or bracket and discards stderr.
   with phase before or after when a receipt is available. A transport
   failure or missing script never implies that any service passed.
 
-Use `labctl health web` to check preflight and guest health.
 The standalone update command on a guest is unchanged. Reboot eligibility
 still requires explicit reboot = "serial" or "parallel" in the inventory
 and successful service checks. A new script cannot authorize a reboot.
