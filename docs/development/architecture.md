@@ -32,7 +32,10 @@ checks. `labctl preflight` uses the host audit and guest probe shared with
 internal rehearsals (`jobs.trial`) stream output through the batch engine,
 including the detached QGA worker. Rehearsals
 share the host maintenance lock, recheck guest identity and state, and skip
-stopped or disabled targets. Basic probes confirm availability only. See
+stopped or disabled targets. The guard passes the validated optional script path to the
+probe in the same guest process. Only an absent, unpinned script permits a
+basic result. Never infer hook support from the inventory or call the updater
+to test it. See
 [preflight coverage](../health.md#preflights) for the distinction.
 
 The upgrade callback contains real maintenance commands. Do not invoke it manually or run

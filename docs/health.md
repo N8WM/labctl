@@ -65,14 +65,13 @@ labctl preflight --group vm --json
 
 - **Host** checks that the command runs as root on the local Proxmox
   node and runs `dpkg --audit`.
-- **Basic guest check** verifies access, the updater executable and, for
-  non-root VM accounts, the account and sudo permission. Labctl verifies
-  a configured `prepare_sha256` fingerprint without executing the updater.
-  A `basic` result means the wrapper itself was not tested.
-- **Reviewed guest check** verifies every digest in
-  [`check_files`](configuration.md#optional-checks-and-fresh-previews) before
-  running `/usr/local/libexec/labctl/update --check-only`. Only enroll wrappers whose
-  check mode is read-only. A changed or unreadable file fails the check.
+- **Basic guest check** verifies updater access, permissions, configured
+  digests and VM account and sudo policy. Without a guest preflight script,
+  a successful check reports `basic`.
+- **Guest preflight** also runs the optional
+  [standalone script](configuration.md#standalone-preflight). Success reports
+  `pass` (`passed` in JSON). A failed, unsafe or timed-out script blocks that guest. A missing
+  script also blocks it when pinned.
 
 Preflight does not request an APT refresh, apply changes or grant approval.
 `labctl update` always checks again before dispatch. There is no requirement

@@ -65,23 +65,54 @@ avoid printing credentials. Running it directly can change the guest.
 For a non-root VM account, check that the required operations work via
 noninteractive sudo. Limit permissions to the reviewed commands.
 
-Install and review `/usr/local/libexec/labctl/update` inside the guest. This executable
-defines what gets updated, including any application or container work.
-Labctl leaves guest scripts and access permissions to the operator.
-For service checks, add [`/usr/local/libexec/labctl/health`](health.md#guest-health).
-Without it, a `basic` health result confirms connectivity only.
+Install the guest scripts in `/usr/local/libexec/labctl/`. Start with
+`update` alone. No manifest or inventory switch is needed.
 
-Only `update` is required for guest updates. Invoke it locally by its full
-path when you intend to perform maintenance. Labctl never scans the
-directory for operations. Keep optional `health` and named commands such
-as `backup` beside `update`. Private APT helpers belong in `lib/`.
-No workflow file is required. [Moving an existing guest](#migrate-guest-scripts)
-requires coordinating the host and guest changes.
+| File | When Labctl uses it |
+| --- | --- |
+| `update` | After approval and successful preflight. Running it directly performs maintenance. |
+| [`preflight`](#standalone-preflight) | Optional read-only prerequisites for a guest update |
+| [`health`](health.md#guest-health) | Optional service checks, independent of maintenance |
+| `lib/` | Private helpers, including the two files for [fresh APT previews](#guest-apt-preparation) |
+
+Other commands such as `backup` run only when your own scripts call them.
+The operator owns these files and access rules. Host uninstall leaves them
+in place. For existing deployments, follow [migration](#migrate-guest-scripts).
+
+### Standalone preflight
+
+Install `preflight` only when the guest has extra prerequisites. For example,
+a guest that requires a mounted backup destination could use this script.
+
+```sh
+#!/bin/sh
+set -eu
+/usr/bin/mountpoint -q /srv/backups
+```
+
+Labctl runs it as guest root without arguments or interactive input. Exit
+zero to proceed. A nonzero exit, unsafe path or five-minute timeout blocks
+that guest. Use absolute paths and keep diagnostics safe for maintenance
+logs. Never refresh indexes, run backups or start updates here. Keep critical
+safety checks inside the updater too, since it can be invoked directly.
+
+For SSH and guest-agent VMs, allow only the exact no-argument command
+for the configured account. This example uses the account `operator`.
+
+```sudoers
+operator ALL=(root) NOPASSWD: /usr/local/libexec/labctl/preflight ""
+```
+
+Check the rule with `visudo -c`. Run `labctl preflight web` on the host
+with your guest name. Expect `pass` (`passed` in JSON) for a successful
+script or `basic` when it is absent. [Pin the script](#optional-checks-and-fresh-previews)
+if its absence must block an update.
 
 ### Check existing guest permissions
 
 Before upgrading Labctl, inspect each guest with `namei -l /usr/local/libexec/labctl/update`.
-Repeat for helpers listed in `check_files` and, on fresh-preview guests, for
+Repeat for installed `preflight` and `health` scripts, declared helpers in
+`check_files` and, on fresh-preview guests, for
 `guest_prepare.py` and `apt_probe.py` under `/usr/local/libexec/labctl/lib`.
 Use the guest's own root account as the owner, including inside containers.
 
@@ -96,8 +127,7 @@ Use the guest's own root account as the owner, including inside containers.
 Review unexpected ownership or contents against a trusted copy before
 repairing individual files. Check shared directories with their administrator
 before changing permissions. Avoid recursive permission changes. Verify with
-`labctl preflight web` after substituting the guest name. A reviewed wrapper
-can run its check-only mode during this step.
+`labctl preflight web` after substituting the guest name.
 
 Labctl checks the paths inside the guest before preflight, fresh preparation
 and update dispatch, even without hashes. It rechecks configured digests and
@@ -122,7 +152,10 @@ stays in place. Guest files and sudo grants are operator-managed.
    modes and sudo rules. Keep the original files available for rollback.
 2. Stage a root-owned sibling of `/usr/local/libexec/labctl` on each guest.
    Copy the reviewed `/usr/local/bin/update`, optional `health` and declared
-   helper commands there. Update absolute paths, re-exec calls, helper
+   helper commands there. Move prerequisites out of `update --check-only`
+   into `preflight` and replace its old sudo grant. Labctl never tries the
+   old flag. If the checks are required, pin `preflight` before cutover.
+   Update absolute paths, re-exec calls, helper
    imports and any embedded pins. Do not copy unrelated commands or link
    to the old tree. For fresh previews, install this release's two APT
    helpers under `lib/` instead of `/usr/local/lib/homelab-updater/` and
@@ -182,14 +215,14 @@ Never include shell commands, credentials or private configuration.
 
 ## Optional checks and fresh previews
 
-Deeper [preflight checks](health.md#preflights) require reviewing the installed wrapper's check-only
-path, including any helper it calls. Add `[guest.check_files]` immediately under
-the entry with update set to its lowercase SHA-256 and any additional reviewed
-helper basenames mapped to their digests under `/usr/local/libexec/labctl/`.
-Before invoking --check-only, the probe compares those
-digests on the guest. A change requires review before refreshing the digest.
-Remove the optional table to return to basic checks. Do not edit a wrapper
-while checking it. The digest guard assumes a trusted guest.
+Use `[guest.check_files]` to require reviewed scripts. Set `update` to
+the lowercase SHA-256 of the installed updater. Add `preflight` or other
+command basenames with their own digests as needed. Compute the hashes
+inside the guest on the reviewed files under `/usr/local/libexec/labctl/`.
+
+Missing or changed pinned files block preflight, fresh preparation and
+dispatch. Review the change before updating a digest. Removing the table
+removes these pins. An installed `preflight` still runs automatically.
 
 Use `prepare_sha256` only after [enrolling a compatible wrapper](#guest-apt-preparation).
 If both digests are present, `prepare_sha256` must equal `check_files.update`.
@@ -272,7 +305,7 @@ paths, symlinks and custom APT settings separately before enrollment.
    approved digest or consume inside the privileged wrapper.
 3. Incorporate updater/guest/refresh.sh at the existing strict refresh step.
    Preserve argument forwarding through re-exec and handle --prepared in
-   option parsing without entering check-only mode. Keep standalone operation
+   option parsing. Keep standalone operation
    independent of the helper. Verify syntax, the wrapper digest and lock
    behavior. Check service-specific validation and failure handling.
 4. Verify the installed contents before enrolling the reviewed digest.
@@ -293,6 +326,6 @@ single --prepared option. This keeps the receipt out of sudo command arguments.
 Transport process arguments can still contain the ephemeral value. Treat
 process inspection and system logs as sensitive. The wrapper validates the
 format before work and consumes the proof under the existing guest lock.
-No arguments still perform a strict refresh. --check-only stays separate.
+No arguments still perform a strict refresh.
 Use sudo -n -l to check argument permissions. Never probe an unverified wrapper
 by invoking it with prepared arguments.

@@ -31,8 +31,8 @@ rules for variables, retries, cancellation and dependency resolution.
 ## Proposed guest interface
 
 Guest commands live in `/usr/local/libexec/labctl/`. Only `update` is
-required for maintenance. Labctl discovers `health` separately. The
-standalone `preflight` and `preview` commands below remain proposals.
+required for maintenance. Labctl discovers `preflight` and `health` independently.
+The standalone `preview` command remains a proposal.
 A guest can call its own `backup` helper directly.
 
 | Entry | Responsibility |
@@ -64,7 +64,7 @@ See [backup coordination](backups.md).
    starts no backup or upgrade.
 4. After approval, revalidate identity, permissions, reviewed content and
    volatile prerequisites. Reuse checks within a phase. Repeat a guest
-   preflight only when its evidence can go stale. When unsure, recheck.
+   preflight before each dispatch even if a manual check passed earlier.
    Block an unexpected change in approved scope. Never infer approval from
    an earlier standalone check.
 5. Dispatch once through the [existing transport](architecture.md#transport-adapters).

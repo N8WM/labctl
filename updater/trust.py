@@ -4,6 +4,7 @@ import json
 BIN = "/usr/local/libexec/labctl"
 HEALTH = BIN + "/health"
 UPDATER = BIN + "/update"
+PREFLIGHT = BIN + "/preflight"
 LIB = BIN + "/lib"
 HELPER = LIB + "/guest_prepare.py"
 APT_PROBE = LIB + "/apt_probe.py"
@@ -44,13 +45,20 @@ def reject(code):
     print(messages[str(code)], file=sys.stderr)
     sys.exit(code)
 
-files, messages = json.loads(sys.argv[1])
+files, messages, preflight = json.loads(sys.argv[1])
+argv = sys.argv[2:]
 seen = {}
 try:
     for name, executable, digest in files:
         path = Path(name)
         check_parents(path, seen)
-        s = path.lstat()
+        try:
+            s = path.lstat()
+        except FileNotFoundError:
+            # Only an unpinned, absent hook is optional. lstat sees dangling links.
+            if name == preflight and digest is None:
+                continue
+            raise
         if (not stat.S_ISREG(s.st_mode) or s.st_uid != owner or s.st_mode & 0o6022
                 or s.st_nlink != 1):
             reject(45)
@@ -77,14 +85,19 @@ except FileNotFoundError:
     reject(41)
 except OSError:
     reject(45)
-os.execv(sys.argv[2], sys.argv[2:])
+if preflight and Path(preflight) in seen:
+    argv.append(preflight)
+os.execv(argv[0], argv)
 """
 
 
-def guard(guest, argv):
+def guard(guest, argv, *, preflight=False):
     files = [(UPDATER, True, guest.prepare_sha256 or guest.check_files.get("update"))]
     files.extend((BIN + "/" + name, True, digest)
                  for name, digest in guest.check_files.items() if name != "update")
     if guest.prepare_sha256:
         files.extend([(HELPER, True, None), (APT_PROBE, False, None)])
-    return ["/usr/bin/python3", "-ISB", "-c", GUARD, json.dumps([files, ERRORS]), *argv]
+    if preflight and "preflight" not in guest.check_files:
+        files.append((PREFLIGHT, True, None))
+    policy = json.dumps([files, ERRORS, PREFLIGHT if preflight else None])
+    return ["/usr/bin/python3", "-ISB", "-c", GUARD, policy, *argv]
