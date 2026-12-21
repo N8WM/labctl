@@ -7,9 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import dashboard, host, apt_preview, confirmation, execution, inventory, jobs, planner, transports
-
-HELPER = "/usr/local/lib/homelab-updater/guest_prepare.py"
+from . import dashboard, host, apt_preview, confirmation, execution, inventory, jobs, planner, transports, trust
+from .trust import HELPER
 
 
 def fresh(guest):
@@ -19,9 +18,11 @@ def fresh(guest):
     # executable. Older wrappers can treat unrecognized flags as upgrades.
     argv = [*jobs.update_argv(guest, HELPER), "prepare", guest.prepare_sha256]
     try:
-        proc = subprocess.run(transports.command(guest, argv, 390), stdin=subprocess.DEVNULL,
+        proc = subprocess.run(transports.command(guest, trust.guard(guest, argv), 390), stdin=subprocess.DEVNULL,
                               capture_output=True, timeout=405)
         code, data = transports.result(guest, proc)
+        if code in trust.ERRORS:
+            raise trust.TrustError(trust.ERRORS[code])
         if code or len(data) > 10000:
             raise ValueError
         response = json.loads(data)
@@ -33,6 +34,8 @@ def fresh(guest):
                 or not re.fullmatch("[a-f0-9]{64}", token)):
             raise ValueError
         return estimate, token
+    except trust.TrustError:
+        raise
     except (ValueError, OSError, RecursionError, subprocess.SubprocessError, transports.TransportError):
         raise ValueError("Fresh preview failed or could not be verified. No upgrade started.") from None
 
@@ -95,6 +98,9 @@ def review_batch(plan, guests, *, combined=False):
     def collect(guest):
         try:
             return Prepared(guest, *board.prepare(guest.name, _estimate, guest, plan["node"]))
+        except trust.TrustError as exc:
+            board.set(guest.name, "failed")
+            return Prepared(guest, dict(error=str(exc)), None)
         except (ValueError, OSError, subprocess.SubprocessError):
             board.set(guest.name, "failed" if guest.prepare_sha256 else "unavailable")
             return Prepared(guest, dict(error="preparation_failed"), None)
@@ -109,7 +115,9 @@ def review_batch(plan, guests, *, combined=False):
     blocked = [i for i in prepared if i.guest.prepare_sha256 and not i.receipt]
     if blocked:
         for item in blocked:
-            print(confirmation.field(item.guest.name, "Failed or unverified", warning=True))
+            reason = item.estimate.get("error")
+            print(confirmation.field(item.guest.name, reason if reason in trust.ERRORS.values()
+                                     else "Failed or unverified", warning=True))
         raise ValueError("Batch preparation incomplete. No upgrades authorized.")
 
     count = len(prepared)

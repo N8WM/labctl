@@ -1,29 +1,22 @@
 """Only invoke the explicit check mode of reviewed wrappers. Never retry as an update."""
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import subprocess
-from . import backoff, health, transports
+from . import backoff, health, transports, trust
 
-# The shell source is constant. Paths, hashes and account names are arguments.
 PROBE = """
 set -eu
-test -f /usr/local/bin/update && test -x /usr/local/bin/update || exit 41
 account=$1
 mode=$2
-shift 2
+wrapper=$3
 if [ "$account" != root ]; then
-    test "$(id -un)" = "$account" || exit 42
-    sudo -n -l /usr/local/bin/update >/dev/null 2>&1 || exit 43
+    test "$(/usr/bin/id -un)" = "$account" || exit 42
+    /usr/bin/sudo -n -l "$wrapper" >/dev/null 2>&1 || exit 43
 fi
-while [ "$#" -gt 0 ]; do
-    actual=$(sha256sum "/usr/local/bin/$1") || exit 44
-    test "${actual%% *}" = "$2" || exit 44
-    shift 2
-done
 [ "$mode" = reviewed ] || exit 0
 if [ "$account" = root ]; then
-    exec /usr/bin/timeout 300 /usr/local/bin/update --check-only
+    exec /usr/bin/timeout 300 "$wrapper" --check-only
 fi
-exec /usr/bin/timeout 300 sudo -n /usr/local/bin/update --check-only
+exec /usr/bin/timeout 300 /usr/bin/sudo -n "$wrapper" --check-only
 """
 
 
@@ -31,11 +24,7 @@ def probe(guest):
     account = guest.user if guest.transport != "lxc" else "root"
     # A fresh-preview pin verifies identity only. It never authorizes --check-only.
     mode = "reviewed" if guest.check_files else "basic"
-    argv = ["/bin/sh", "-c", PROBE, "preflight", account, mode]
-    if guest.prepare_sha256 and not guest.check_files:
-        argv.extend(["update", guest.prepare_sha256])
-    for name, digest in guest.check_files.items():
-        argv.extend([name, digest])
+    argv = trust.guard(guest, ["/bin/sh", "-c", PROBE, "preflight", account, mode, trust.UPDATER])
     if guest.transport == "qga":
         argv = ["/usr/sbin/runuser", "-u", account, "--", *argv]
     return argv
@@ -48,8 +37,8 @@ def guest_check(guest):
 
 def guest_result(guest, code):
     if code:
-        reason = {41: "missing or non-executable updater", 42: "unexpected account",
-                  43: "sudo permission check failed", 44: "review required: changed or unreadable script",
+        reason = {**trust.ERRORS, 42: "unexpected account",
+                  43: "sudo permission check failed",
                   124: "check timed out"}.get(code, f"preflight exited {code}")
         return "failed", reason
     if guest.check_files:

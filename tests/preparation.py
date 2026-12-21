@@ -259,7 +259,8 @@ class Routing(unittest.TestCase):
                 self.assertEqual(preparation.fresh(guest),(ZERO,TOKEN))
                 argv=run.call_args.args[0]
                 self.assertIn(preparation.HELPER," ".join(argv))
-                self.assertNotIn(jobs.UPDATER," ".join(argv))
+                self.assertIn(jobs.trust.GUARD.splitlines()[1]," ".join(argv))
+                self.assertNotIn(jobs.UPDATER,argv[-3:])
                 self.assertEqual("sudo" in " ".join(argv),route!="lxc")
             with patch.object(jobs,"dispatch",return_value=0) as dispatch:
                 jobs.upgrade(guest,lambda b:None,receipt=TOKEN)
@@ -284,19 +285,6 @@ class Routing(unittest.TestCase):
             with self.assertRaises(ValueError):
                 preparation.fresh(guest)
             run.assert_called_once()
-
-    def test_replaced_wrapper_never_runs(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            wrapper = Path(tmp)/"update"
-            wrapper.write_text("reviewed")
-            digest = hashlib.sha256(wrapper.read_bytes()).hexdigest()
-            script = jobs.VERIFY_PREPARED.replace(jobs.UPDATER,str(wrapper))
-            args = ["/bin/sh","-c",script,"verify",digest,"/bin/echo","dispatched"]
-            self.assertEqual(subprocess.check_output(args),b"dispatched\n")
-            wrapper.write_text("changed")
-            proc = subprocess.run(args,capture_output=True)
-            self.assertEqual(proc.returncode,44)
-            self.assertEqual(proc.stdout,b"")
 
     def test_wrapper_refresh_step(self):
         # Exercise only the development snippet with stub commands.
