@@ -2,26 +2,13 @@
 from pathlib import Path
 import re
 
-from . import checks, execution, planner, qga, transports
+from . import checks, execution, planner, qga, transports, trust
+from .trust import UPDATER
 
 LOCK = Path("/run/home-server-update.lock")
 HOST = Path(__file__).resolve().with_name("host.sh")
-UPDATER = "/usr/local/bin/update"
 ANSI = re.compile(rb'\x1b\[[0-9;?]*[ -/]*[@-~]')
 MISSING = re.compile(rb"No .+ Installation Found!")
-
-
-VERIFY_PREPARED = """
-set -eu
-expected=$1
-shift
-digest=$(/usr/bin/sha256sum /usr/local/bin/update) || exit 44
-if [ "${digest%% *}" != "$expected" ]; then
-    echo 'Guest wrapper changed after preview. No upgrade started.' >&2
-    exit 44
-fi
-exec "$@"
-"""
 
 
 def update_argv(guest, executable=UPDATER):
@@ -67,12 +54,13 @@ def upgrade(guest, emit, *, receipt=None):
             # Keep sudo permissions exact and receipts out of sudo command logs.
             argv = ["/bin/sh", "-c", 'proof=$1; shift; echo "$proof" | "$@"',
                     "prepared", receipt, *argv, "--prepared"]
-        argv = ["/bin/sh", "-c", VERIFY_PREPARED, "verify", guest.prepare_sha256, *argv]
     elif receipt is not None:
         raise ValueError("Unexpected preparation receipt")
     # Only the detached QGA spool has a separate observer. Do not put a kill
     # timer on an attached update process. SSH still detects lost connections.
     timeout = 7200 if guest is not None and guest.transport == "qga" else None
+    if guest is not None:
+        argv = trust.guard(guest, argv)
     code = dispatch(guest, argv, observe, timeout)
     if code == 0 and missing:
         emit(b"\nERROR: missing installation reported despite exit 0.\n")

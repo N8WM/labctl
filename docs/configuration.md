@@ -71,6 +71,38 @@ Labctl leaves guest scripts and access permissions to the operator.
 For service checks, add [`/usr/local/bin/health`](health.md#guest-health).
 Without it, a `basic` health result confirms connectivity only.
 
+### Check existing guest permissions
+
+Before upgrading Labctl, inspect each guest with `namei -l /usr/local/bin/update`.
+Repeat for helpers listed in `check_files` and, on fresh-preview guests, for
+`guest_prepare.py` and `apt_probe.py` under `/usr/local/lib/homelab-updater`.
+Use the guest's own root account as the owner, including inside containers.
+
+- Every parent through `/` must be a root-owned directory. No component
+  may be a symlink or writable by group or others.
+- Use regular files with one hard link, readable by root and without setuid
+  or setgid bits. Require owner execute permission on scripts, including
+  declared commands. The APT probe is Python source and needs no execute bit.
+- The transport account must be able to traverse directories and read any
+  digest-pinned files. Keep sudo grants restricted to the exact commands.
+
+Review unexpected ownership or contents against a trusted copy before
+repairing individual files. Check shared directories with their administrator
+before changing permissions. Avoid recursive permission changes. Verify with
+`labctl preflight web` after substituting the guest name. A reviewed wrapper
+can run its check-only mode during this step.
+
+Labctl checks the paths inside the guest before preflight, fresh preparation
+and update dispatch, even without hashes. It rechecks configured digests and
+file identities before handing off to the original command. A failed check
+blocks that operation. Labctl never repairs permissions or accepts an override.
+
+Exact sudo rules require reopening the command by path. Avoid concurrent
+administrative changes during maintenance. These checks assume trusted guest
+root and system tools. Review dependencies loaded by custom scripts yourself,
+including sourced files, interpreter imports and commands invoked by health
+checks. Labctl cannot infer these from arbitrary script contents.
+
 ## Verify access
 
 Set `enabled = true` when ready. Substitute your guest’s name for `web`.

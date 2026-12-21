@@ -16,11 +16,24 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from updater import checks, inventory, transports, planner, cli, jobs, host
+from updater import checks, inventory, transports, planner, cli, jobs, host, trust
 
 LXC = inventory.Guest("example", 901, "lxc")
 SSH = replace(LXC, transport="ssh", address="192.0.2.8", user="tester")
 QGA = replace(LXC, transport="qga", user="tester")
+
+
+def fixture(path, argv, owner=None):
+    # Run the actual guard as an unprivileged test user in a synthetic tree.
+    # Substitute only in the test process, never via a guest environment flag.
+    args = list(argv)
+    assert args[3] == trust.GUARD
+    uid = os.getuid() if owner is None else owner
+    args[3] = args[3].replace("owner = 0", f"owner = {uid}")
+    args[4] = args[4].replace(trust.BIN + "/", "./").replace(trust.LIB + "/", "./lib/")
+    if args[-1] == trust.UPDATER:
+        args[-1] = "./update"
+    return subprocess.run(args, cwd=path, capture_output=True, timeout=5)
 
 
 class Checks(unittest.TestCase):
@@ -115,24 +128,115 @@ class Checks(unittest.TestCase):
         with tempfile.TemporaryDirectory() as path:
             script = Path(path)/"update"
             marker = Path(path)/"args"
-            script.write_text(f'#!/bin/sh\necho "$@" >> {marker}\nexit 17\n')
+            script.write_text('#!/bin/sh\necho "$@" >> args\nexit 17\n')
             script.chmod(0o700)
             digest = hashlib.sha256(script.read_bytes()).hexdigest()
             def run(files, pin=""):
-                argv = checks.probe(replace(LXC, check_files=files, prepare_sha256=pin))
-                argv[2] = argv[2].replace("/usr/local/bin/", path+"/")
-                self.assertNotIn("/usr/local/bin", argv[2])
-                return subprocess.run(argv, capture_output=True, timeout=5).returncode
+                guest = replace(LXC, check_files=files, prepare_sha256=pin)
+                return fixture(path, checks.probe(guest)).returncode
             self.assertEqual(run({}), 0)
-            self.assertEqual(run({}, digest), 0)
-            self.assertEqual(run({}, "0"*64), 44)
             self.assertEqual(run({"update": "0"*64}), 44)
-            self.assertEqual(run({"update": digest, "backup": digest}), 44)
+            self.assertEqual(run({"update": digest, "backup": digest}), 41)
             self.assertFalse(marker.exists())
             self.assertEqual(run({"update": digest}), 17)
             self.assertEqual(marker.read_text(), "--check-only\n")
             script.chmod(0o600)
             self.assertEqual(run({}), 41)
+
+    def test_guard_rejects_unsafe_paths_even_without_hashes(self):
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path)
+            wrapper = root/"update"
+            argv = trust.guard(LXC, ["/bin/echo", "dispatched"])
+            def reject():
+                result = fixture(path, argv)
+                self.assertEqual(result.returncode, 45)
+                self.assertFalse(result.stdout)
+                self.assertNotIn(path.encode(), result.stderr)
+            wrapper.mkdir()
+            reject()
+            wrapper.rmdir()
+            os.mkfifo(wrapper)
+            reject()
+            wrapper.unlink()
+            wrapper.touch(mode=0o700)
+            self.assertEqual(fixture(path, argv).stdout, b"dispatched\n")
+            self.assertEqual(fixture(path, argv, owner=os.getuid()+1).returncode, 45)
+            for mode in (0o720, 0o702, 0o4700, 0o2700):
+                wrapper.chmod(mode)
+                reject()
+            wrapper.chmod(0o700)
+            root.chmod(0o770)
+            reject()
+            root.chmod(0o700)
+            alias = root/"alias"
+            os.link(wrapper, alias)
+            reject()
+            wrapper.unlink()
+            wrapper.symlink_to(alias)
+            reject()
+
+    def test_declared_helper_checked_again_at_update(self):
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path)
+            wrapper, helper = root/"update", root/"backup"
+            for script in (wrapper, helper):
+                script.write_text("#!/bin/sh\necho dispatched\n")
+                script.chmod(0o700)
+            digest = hashlib.sha256(wrapper.read_bytes()).hexdigest()
+            guest = replace(LXC, check_files={"update": digest, "backup": digest})
+            self.assertEqual(fixture(path, checks.probe(guest)).returncode, 0)
+            with patch.object(jobs, "dispatch", return_value=0) as dispatch:
+                jobs.upgrade(guest, None)
+            argv = dispatch.call_args.args[1]
+            self.assertEqual(fixture(path, argv).stdout, b"dispatched\n")
+            helper.chmod(0o770)
+            self.assertEqual(fixture(path, argv).returncode, 45)
+            helper.chmod(0o700)
+            helper.write_text("edited")
+            result = fixture(path, argv)
+            self.assertEqual(result.returncode, 44)
+            self.assertFalse(result.stdout)
+
+    def test_preparation_files_and_replacement(self):
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path)
+            wrapper = root/"update"
+            wrapper.write_text("approved")
+            wrapper.chmod(0o700)
+            digest = hashlib.sha256(wrapper.read_bytes()).hexdigest()
+            guest = replace(LXC, prepare_sha256=digest)
+            lib = root/"lib"
+            lib.mkdir()
+            helper = lib/"guest_prepare.py"
+            helper.touch(mode=0o700)
+            probe = lib/"apt_probe.py"
+            probe.touch(mode=0o600)
+            self.assertEqual(fixture(path, checks.probe(guest)).returncode, 0)
+            with patch.object(jobs,"dispatch",return_value=0) as dispatch:
+                jobs.upgrade(guest, None, receipt="a"*64)
+            argv = dispatch.call_args.args[1]
+            self.assertEqual(argv[5:], [trust.UPDATER, "--prepared", "a"*64])
+            safe = [*argv[:5], "/bin/echo", "dispatched"]
+            self.assertEqual(fixture(path, safe).stdout,b"dispatched\n")
+            probe.chmod(0o666)
+            self.assertEqual(fixture(path, safe).returncode,45)
+            probe.chmod(0o600)
+            helper.chmod(0o600)
+            self.assertEqual(fixture(path, safe).returncode,41)
+            helper.chmod(0o700)
+            lib.rename(root/"real")
+            lib.symlink_to("real")
+            self.assertEqual(fixture(path, safe).returncode,45)
+            lib.unlink()
+            (root/"real").rename(lib)
+            new = root/"new"
+            new.write_text("changed")
+            new.chmod(0o700)
+            new.replace(wrapper)
+            result = fixture(path, safe)
+            self.assertEqual(result.returncode,44)
+            self.assertFalse(result.stdout)
 
     def test_preflight_scope_and_independent_health(self):
         reviewed = replace(QGA, name="box", id=902, check_files={"update": "a"*64})
