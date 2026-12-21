@@ -13,8 +13,10 @@ import subprocess
 import sys
 
 STATE = Path("/run/homelab-apt-preparation")
-WRAPPER = Path("/usr/local/bin/update")
-PROBE = Path(__file__).resolve().with_name("apt_probe.py")
+# Standalone guest install, with both probes under lib/ beside the wrapper directory.
+LIB = Path(__file__).resolve().parent
+WRAPPER = LIB.parent / "update"
+PROBE = LIB / "apt_probe.py"
 CONFIG = (Path("/etc/apt"), Path("/etc/machine-id"), Path("/proc/sys/kernel/random/boot_id"),
           WRAPPER, PROBE, Path(__file__).resolve())
 INPUTS = (Path("/var/lib/apt/lists"), Path("/var/lib/dpkg/status"),

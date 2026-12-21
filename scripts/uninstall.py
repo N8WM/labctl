@@ -8,7 +8,10 @@ import subprocess
 import sys
 
 from scripts import install as site, monitoring, ownership
-from updater import execution, notices, sessions, single
+from updater import execution, notices, sessions, single, trust
+
+
+GUEST_NOTE = f"  Guests untouched    {trust.BIN}/ and guest sudo rules"
 
 
 @dataclass
@@ -47,6 +50,7 @@ class Plan:
             self.retained()
         elif self.keep:
             print("  Keep    Site data and unverified files")
+        print(GUEST_NOTE)
         for reason in self.blocked:
             print("  Review  " + reason, file=sys.stderr)
 
@@ -276,6 +280,7 @@ def run(dry_run):
         except (OSError, ValueError, subprocess.SubprocessError) as exc:
             raise ValueError(f"Removal incomplete. Run a new preview. {exc}") from exc
     print("\n  Labctl removed.")
+    print(GUEST_NOTE)
     if proposed.keep:
         print("  Kept on this host")
         proposed.retained()

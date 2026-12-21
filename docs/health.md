@@ -71,7 +71,7 @@ labctl preflight --group vm --json
   A `basic` result means the wrapper itself was not tested.
 - **Reviewed guest check** verifies every digest in
   [`check_files`](configuration.md#optional-checks-and-fresh-previews) before
-  running `/usr/local/bin/update --check-only`. Only enroll wrappers whose
+  running `/usr/local/libexec/labctl/update --check-only`. Only enroll wrappers whose
   check mode is read-only. A changed or unreadable file fails the check.
 
 Preflight does not request an APT refresh, apply changes or grant approval.
@@ -126,7 +126,7 @@ guest must pass the planner's identity and availability checks before contact.
 
 ## Guest health
 
-Start with an inventory entry. The updater checks for /usr/local/bin/health
+Start with an inventory entry. The updater checks for /usr/local/libexec/labctl/health
 automatically. There is no health field or script hash to set on Proxmox.
 Without a script, Labctl can verify only connectivity. If a guest
 with a mirrored script loses it, the check reports it missing. A timeout,
@@ -143,7 +143,8 @@ curl -fsS --max-time 5 -o /dev/null http://127.0.0.1/health
 ```
 
 Use root ownership and mode 0755. The file must be regular, at most 1 MiB,
-with no symlink, set-ID or group/world write bits. The runner opens the file
+with one hard link, no symlink, set-ID or group/world write bits.
+Follow the [parent directory checks](configuration.md#check-existing-guest-permissions). The runner opens the file
 once, validates it and executes that same file in the guest. There is no
 shell interpolation or execution of the host mirror. Use a shebang, absolute
 paths and no arguments. The working directory is /. Avoid relying on the

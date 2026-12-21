@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from updater import health, health_mirror, inventory, recovery, transports
+from updater import health, health_mirror, inventory, recovery, transports, trust
 
 
 class Health(unittest.TestCase):
@@ -24,8 +24,34 @@ class Health(unittest.TestCase):
         self.guest=inventory.Guest("demo",901,"lxc")
 
     def invoke(self,mode="check"):
-        code=health.SCRIPT.replace("/usr/local/bin/health",str(self.file)).replace("st_uid != 0",f"st_uid != {os.getuid()}")
-        return subprocess.run([sys.executable,"-IB","-c",code,mode],capture_output=True,timeout=4)
+        code = health.SCRIPT.replace("owner = 0", f"owner = {os.getuid()}")
+        return subprocess.run([sys.executable, "-ISB", "-c", code, mode,
+                               str(self.file.relative_to(self.root)), "guest"],
+                              cwd=self.root, capture_output=True, timeout=4)
+
+    def test_host_and_guest_paths_are_distinct(self):
+        self.assertEqual(health.command(None, "check")[-2], "/usr/local/bin/health")
+        for route in ("lxc", "ssh", "qga"):
+            guest = inventory.Guest("demo", 901, route)
+            for mode in ("capture", "check"):
+                args = health.command(guest, mode)
+                self.assertEqual(args[-3:], [mode, trust.HEALTH, "guest"])
+                self.assertNotIn(health.HOST_HEALTH, args)
+
+    def test_no_legacy_fallback_during_cutover(self):
+        self.file.write_text("#!/bin/sh\necho legacy\n")
+        self.file.chmod(0o755)
+        self.file = self.root/"labctl"/"health"
+        self.assertEqual(self.invoke().returncode, 20)
+        self.file.parent.mkdir()
+        self.file.write_text("#!/bin/sh\nexit 0\n")
+        self.file.chmod(0o755)
+        self.assertEqual(self.invoke().returncode, 0)
+        self.file.parent.chmod(0o777)
+        self.assertEqual(self.invoke().returncode, 21)
+        self.file.parent.rename(self.root/"elsewhere")
+        self.file.parent.symlink_to("elsewhere")
+        self.assertEqual(self.invoke("capture").returncode, 21)
 
     def test_discovery(self):
         self.assertEqual(self.invoke().returncode,20)
@@ -127,7 +153,7 @@ echo private >&2
         for route in ("lxc","ssh","qga"):
             g=inventory.Guest("demo",901,route,"tester")
             argv=health.command(g,"check")
-            self.assertEqual(argv[-1],"check")
+            self.assertEqual(argv[-3],"check")
             self.assertEqual("tester" in argv,route=="qga")
             self.assertNotIn("sudo",argv)
 

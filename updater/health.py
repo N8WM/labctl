@@ -2,22 +2,26 @@
 import json
 import subprocess
 from pathlib import Path
-from . import transports
+from . import transports, trust
 
 from .paths import MIRROR
 # Exit codes belong to this adapter. Never interpret a service's own exit
 # status as an absent check. Open once and execute the same verified inode.
-SCRIPT = """
-import os,stat,subprocess,sys
-path = "/usr/local/bin/health"
+HOST_HEALTH = "/usr/local/bin/health"
+SCRIPT = trust.PARENTS + """
+import subprocess, sys
+path = Path(sys.argv[2])
 try:
+    if sys.argv[3] == "guest":
+        check_parents(path, {})
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
 except FileNotFoundError:
     sys.exit(20)
 except OSError:
     sys.exit(21)
 s = os.fstat(fd)
-if (not stat.S_ISREG(s.st_mode) or s.st_uid != 0 or s.st_mode & 0o6022
+if (not stat.S_ISREG(s.st_mode) or s.st_uid != owner or s.st_mode & 0o6022
+        or (sys.argv[3] == "guest" and s.st_nlink != 1)
         or not s.st_mode & 0o111 or not 0 < s.st_size <= 1048576):
     sys.exit(21)
 if sys.argv[1] == "capture":
@@ -46,7 +50,8 @@ sys.exit(0 if code == 0 else 1)
 
 
 def command(guest, mode):
-    argv = ["/usr/bin/timeout", "-k", "2", "55", "/usr/bin/python3", "-IB", "-c", SCRIPT, mode]
+    argv = ["/usr/bin/timeout", "-k", "2", "55", "/usr/bin/python3", "-ISB", "-c", SCRIPT, mode,
+            HOST_HEALTH if guest is None else trust.HEALTH, "host" if guest is None else "guest"]
     if guest is not None and guest.transport == "qga":
         argv = ["/usr/sbin/runuser", "-u", guest.user, "--", *argv]
     return argv

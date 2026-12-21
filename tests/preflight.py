@@ -176,6 +176,25 @@ class Checks(unittest.TestCase):
             wrapper.symlink_to(alias)
             reject()
 
+    def test_incomplete_cutover_cannot_dispatch_old_wrapper(self):
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path)
+            legacy = root/"legacy"
+            legacy.mkdir()
+            old = legacy/"update"
+            old.write_text("#!/bin/sh\necho old\n")
+            old.chmod(0o700)
+            staged = root/"staged"
+            staged.write_text("#!/bin/sh\necho new\n")
+            staged.chmod(0o700)
+            argv = trust.guard(LXC, [trust.UPDATER])
+            self.assertEqual(fixture(path, argv).returncode, 41)
+            staged.rename(root/"update")
+            self.assertEqual(fixture(path, argv).stdout, b"new\n")
+            (root/"update").rename(staged)
+            self.assertEqual(fixture(path, argv).returncode, 41)
+            self.assertEqual(subprocess.check_output([old]), b"old\n")
+
     def test_declared_helper_checked_again_at_update(self):
         with tempfile.TemporaryDirectory() as path:
             root = Path(path)

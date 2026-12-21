@@ -225,7 +225,8 @@ the managed startup timer. It also stops the managed monitoring timer,
 checks again for active work and removes verified monitoring units, their
 enablement link and generated state. Unverified monitoring files stay in
 place and appear in the receipt. Active customized units require review. A short receipt lists retained locations.
-No guest is contacted. Shared packages, APT settings and source checkouts
+No guest is contacted. Guest scripts under `/usr/local/libexec/labctl/`,
+legacy copies and guest sudo rules stay in place. Shared packages, APT settings and source checkouts
 stay in place.
 
 | Retained location, when present | Contents |
