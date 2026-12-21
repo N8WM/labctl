@@ -60,6 +60,54 @@ class Notices(unittest.TestCase):
         self.run_command()
         self.assertIn("v1.10.0", self.output.getvalue())
 
+    def test_quick_version_uses_late_result_on_next_invocation(self):
+        (self.root / "REVISION").write_text("a" * 40)
+        with patch.object(n, "interactive_terminal", return_value=True):
+            self.assertEqual(cli.main(self.root, ["version"]), 0)
+            self.spawn.assert_called_once_with()
+            self.assertNotIn("available", self.output.getvalue())
+            n.refresh(False)
+            self.assertEqual(cli.main(self.root, ["version"]), 0)
+            self.assertIn("v1.10.0 available", self.output.getvalue())
+            self.assertEqual(cli.main(self.root, []), 0)
+            self.assertEqual(cli.main(self.root, ["self", "version"]), 0)
+            self.assertEqual(self.output.getvalue().count("v1.10.0 available"), 1)
+            self.spawn.assert_called_once_with()
+
+    def test_usage_help_and_versions_share_footer(self):
+        (self.root / "REVISION").write_text("a" * 40)
+        for args in ([], ["-h"], ["--help"], ["health", "--help"],
+                     ["self", "update", "-h"], ["version"], ["self", "version"]):
+            with self.subTest(args=args), patch.object(n, "interactive_terminal", return_value=True):
+                self.now.return_value += n.DAY + 1
+                self.output.seek(0)
+                self.output.truncate()
+                self.spawn.reset_mock()
+                self.spawn.side_effect = lambda: n.refresh(False)
+                if args and args[-1] in ("-h", "--help"):
+                    with self.assertRaises(SystemExit) as result:
+                        cli.main(self.root, args)
+                    self.assertEqual(result.exception.code, 0)
+                else:
+                    self.assertEqual(cli.main(self.root, args), 0)
+                self.spawn.assert_called_once_with()
+                output = self.output.getvalue()
+                self.assertIn("usage:" if "version" not in args else "Release v1.9.0", output)
+                self.assertEqual(output.count("v1.10.0 available"), 1)
+                self.assertTrue(output.rstrip().endswith("labctl self update to upgrade."))
+
+    def test_help_respects_suppression_and_errors_stay_clean(self):
+        with patch.object(n, "interactive_terminal", return_value=True):
+            with patch.dict(os.environ, {"LABCTL_NO_UPDATE_CHECK": "1"}):
+                self.assertEqual(cli.main(self.root, []), 0)
+            with patch.object(sys, "stderr", io.StringIO()), self.assertRaises(SystemExit) as result:
+                cli.main(self.root, ["invalid-command"])
+            self.assertEqual(result.exception.code, 2)
+        with patch.object(n, "interactive_terminal", return_value=False):
+            with self.assertRaises(SystemExit):
+                cli.main(self.root, ["version", "--help"])
+        self.spawn.assert_not_called()
+
     def test_failed_lookup_retains_cache(self):
         n.refresh(False)
         self.now.return_value += n.DAY
@@ -122,7 +170,8 @@ class Notices(unittest.TestCase):
             self.run_command()
         with patch.object(os, "geteuid", return_value=0):
             self.assertIsNone(n.begin(self.root, self.opt, False))
-        for args in (["self", "version"], ["list", "--json"]):
+        for args in (["self", "check"], ["self", "update"], ["self", "rollback"],
+                     ["self", "uninstall"], ["list", "--json"]):
             self.opt = cli.build_parser().parse_args(args)
             self.run_command()
         self.spawn.assert_not_called()

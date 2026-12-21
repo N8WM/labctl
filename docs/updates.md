@@ -93,8 +93,14 @@ it finishes. Seeing an update through an interactive manual check also
 suppresses a duplicate automatic reminder. An unversioned development
 build can check explicitly, but cannot determine whether it is behind.
 
-Automatic checks skip self commands, noninteractive sessions, managed
-workers, JSON output, pipes and redirects. Set `LABCTL_NO_UPDATE_CHECK=1`
+Running `labctl` with no arguments, requesting help at any level and using
+either `labctl version` or `labctl self version` all qualify. If the first
+`labctl version` finishes before discovery, the next interactive command
+can display the notice.
+
+Automatic checks skip `self check`, `self update`, `self rollback` and
+`self uninstall`. They also skip noninteractive sessions, managed workers,
+JSON output, pipes and redirects. Set `LABCTL_NO_UPDATE_CHECK=1`
 to suppress them entirely. The local inventory and maintenance checks
 remain independent of release discovery. No guest or host inventory
 is sent to GitHub.
