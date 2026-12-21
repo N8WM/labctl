@@ -55,7 +55,7 @@ def export(dest, package=None):
                         or name.suffix in {".pem", ".key", ".log", ".bundle", ".tar", ".env"}):
                     raise SystemExit(f"Review unexpected entry {name}")
             if package:
-                for required in ("install.sh", "tests/run", "bin/labctl", "bootstrap.py"):
+                for required in ("install.sh", "tests/run", "bin/labctl", "bin/monitor", "bootstrap.py"):
                     item = tar.getmember(prefix + required)
                     if not item.isfile() or not item.mode & 0o111:
                         raise SystemExit(f"Missing executable {required}")

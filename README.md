@@ -43,6 +43,7 @@ Reboots require separate confirmation.
 | Preview all targets | `labctl plan` |
 | Check pending reboots and packages | `labctl pending` |
 | Rejoin a maintenance session | `labctl attach` |
+| [Scheduled health checks](docs/health.md#scheduled-checks) | `labctl monitor status` |
 | Review results | `labctl history` |
 
 Run `labctl` for help. See the [operator guide](docs/usage.md),

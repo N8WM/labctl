@@ -10,7 +10,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts import install as i, ownership, uninstall as u
-from updater import cli, execution
+from updater import cli, execution, monitor
 
 
 class Removal(unittest.TestCase):
@@ -29,12 +29,15 @@ class Removal(unittest.TestCase):
                               CONFIG=r/"etc/labctl/inventory.toml", HEALTH=r/"usr/local/bin/health",
                               LOCK=r/"run/maintenance.lock").items():
             self.enterContext(patch.object(i,key,path))
+        self.enterContext(patch.object(u.monitoring,"STATE",r/"monitor.json"))
         self.enterContext(patch.object(u.single,"LOG_DIR",r/"logs"))
         self.enterContext(patch.object(u.notices,"CACHE",r/"cache"))
         self.session = self.enterContext(patch.object(u.sessions,"snapshot",return_value=None))
         self.enterContext(patch.object(i,"validate"))
         self.enterContext(patch.object(i,"read",side_effect=self.read))
         self.commands = self.enterContext(patch.object(i.subprocess,"run", side_effect=self.systemctl))
+        self.monitor_timer = "inactive"
+        self.monitor_worker = "inactive"
         self.active = "inactive"
         self.boot = "inactive"
         self.enterContext(patch.object(u,"is_root",return_value=True))
@@ -53,6 +56,12 @@ class Removal(unittest.TestCase):
             return self.boot
         if "FragmentPath" in cmd:
             return ""
+        timer, service, link = u.monitoring.paths()
+        if cmd[2] in (timer.name, service.name):
+            unit = timer.parent/cmd[2]
+            active = self.monitor_timer if unit == timer else self.monitor_worker
+            enabled = "enabled" if unit == timer and link.exists() else "disabled"
+            return f"LoadState=loaded\nActiveState={active}\nFragmentPath={unit if unit.exists() else ''}\nUnitFileState={enabled}"
         unit = i.SERVICE if cmd[2] == i.UNIT else i.TIMER
         state = self.active if unit == i.TIMER else self.boot
         enabled = "enabled" if unit == i.TIMER and self.wants.exists() else "disabled"
@@ -60,6 +69,16 @@ class Removal(unittest.TestCase):
 
     def systemctl(self, cmd, **kwargs):
         self.assertEqual(cmd[0], "systemctl")
+        timer, _, link = u.monitoring.paths()
+        if cmd[-1] == timer.name:
+            if cmd[1] == "enable":
+                link.symlink_to(timer)
+            elif cmd[1] == "start":
+                self.monitor_timer = "active"
+            else:
+                self.assertEqual(cmd[1], "stop")
+                self.monitor_timer = "inactive"
+            return
         if cmd[1]=="enable":
             self.wants.symlink_to(i.TIMER)
         elif cmd[1]=="disable":
@@ -75,6 +94,11 @@ class Removal(unittest.TestCase):
         (target/"bin").mkdir(parents=True)
         (target/"REVISION").write_text(target.name)
         (target/"bin/labctl").write_text("fixture")
+        (target/"bin/monitor").touch(mode=0o755)
+        (target/"bin/monitor").chmod(0o755)
+        (target/"systemd").mkdir()
+        for unit in u.monitoring.paths()[:2]:
+            (target/"systemd"/unit.name).write_bytes((ROOT/"systemd"/unit.name).read_bytes())
         with i.initialize(ROOT) as files:
             i.activate(target, new_release=target, created=files)
         self.commands.reset_mock()
@@ -82,6 +106,69 @@ class Removal(unittest.TestCase):
 
     def invoke(self,*args):
         return cli.main(ROOT, ["self","uninstall",*args])
+
+    def setup_monitor(self):
+        self.install()
+        u.monitoring.configure(True)
+        monitor.save(monitor.load())
+        self.commands.reset_mock()
+        return u.monitoring.paths()
+
+    def test_monitor_status_and_busy(self):
+        self.setup_monitor()
+        self.assertEqual(monitor.control("status"), 0)
+        self.assertIn("enabled (active)", self.out.getvalue())
+        self.commands.assert_not_called()
+        with execution.exclusive(i.LOCK):
+            self.assertEqual(self.invoke(), 2)
+        self.commands.assert_not_called()
+
+    def test_monitor_lifecycle(self):
+        timer, worker, link = self.setup_monitor()
+        self.assertTrue(link.exists())
+        u.monitoring.configure(False)
+        self.assertFalse(link.exists())
+        self.assertTrue(u.monitoring.STATE.exists())
+        u.monitoring.configure(True)
+        u.monitoring.configure(True)
+        self.commands.reset_mock()
+        self.assertEqual(self.invoke("--dry-run"), 0)
+        self.answer.return_value = "n"
+        self.assertEqual(self.invoke(), 1)
+        self.commands.assert_not_called()
+        self.monitor_worker = "activating"
+        self.assertEqual(self.invoke(), 2)
+        self.commands.assert_not_called()
+        self.monitor_worker = "inactive"
+        self.answer.return_value = "y"
+        self.assertEqual(self.invoke(), 0)
+        for path in (timer, worker, link, u.monitoring.STATE):
+            self.assertFalse(os.path.lexists(path))
+        self.assertEqual(self.invoke(), 0)
+        self.install()
+        self.assertFalse(timer.exists())
+
+    def test_monitor_preserves_custom_files(self):
+        timer, worker, link = self.setup_monitor()
+        worker.write_text("custom")
+        u.monitoring.STATE.write_text("local")
+        self.assertEqual(self.invoke(), 2)
+        self.commands.assert_not_called()
+        self.monitor_timer = "inactive"
+        link.unlink()
+        self.assertEqual(self.invoke(), 0)
+        for path in (timer, worker, u.monitoring.STATE):
+            self.assertTrue(path.exists())
+            self.assertIn(str(path), self.out.getvalue())
+
+    def test_monitor_missing_ledger(self):
+        timer, worker, link = self.setup_monitor()
+        (i.BASE/ownership.LEDGER).unlink()
+        with self.assertRaises(ValueError):
+            u.monitoring.configure(True)
+        self.assertEqual(self.invoke(), 2)
+        self.commands.assert_not_called()
+        self.assertTrue(link.exists())
 
     def test_preview_cancel_live_and_reinstall(self):
         first = self.install()

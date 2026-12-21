@@ -190,6 +190,22 @@ required. Labctl rollback leaves installed packages and APT settings in
 place. A failure during APT setup removes only newly created configuration
 files. Inspect `dpkg --audit` if package installation was interrupted.
 
+## Scheduled monitoring
+
+`labctl monitor enable` installs `labctl-monitor.timer` and
+`labctl-monitor.service` under `/etc/systemd/system/` and enables the
+timer through `timers.target.wants/`. The service runs the current release.
+[Scheduled checks](health.md#scheduled-checks) store the last check time
+and unresolved incidents in `/var/lib/labctl-monitor.json` (mode 0600).
+This is generated state. Editing it prevents further checks until reviewed.
+No guest files, mail configuration or packages are added.
+
+`labctl monitor disable` removes the enablement link and stops scheduling.
+It preserves both units and state. Upgrading keeps the existing setting.
+Disable before rolling back to a version without monitoring. The service
+skips runs when its executable is absent. Use a monitoring-aware version
+for removal. A clean reinstall starts with monitoring off.
+
 ## Uninstall
 
 Run as root on the host. Start with the read-only preview.
@@ -205,7 +221,10 @@ finishes and repeat the preview. Labctl never stops a running check.
 
 The command removes the standard CLI and release links, verified releases,
 and unchanged host files created by the installer. It stops and disables
-the managed startup timer. A short receipt lists retained locations.
+the managed startup timer. It also stops the managed monitoring timer,
+checks again for active work and removes verified monitoring units, their
+enablement link and generated state. Unverified monitoring files stay in
+place and appear in the receipt. Active customized units require review. A short receipt lists retained locations.
 No guest is contacted. Shared packages, APT settings and source checkouts
 stay in place.
 

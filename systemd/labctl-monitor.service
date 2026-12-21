@@ -1,0 +1,10 @@
+[Unit]
+Description=Check Labctl health and report changes
+After=pve-guests.service network-online.target homelab-postboot.service
+ConditionFileIsExecutable=/opt/labctl/current/bin/monitor
+
+[Service]
+Type=oneshot
+ExecStart=/opt/labctl/current/bin/monitor
+TimeoutStartSec=10min
+UMask=0077

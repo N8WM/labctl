@@ -38,6 +38,16 @@ def read(*argv):
     return subprocess.check_output(argv, text=True, timeout=30).strip()
 
 
+def unit_state(unit):
+    result = read("systemctl", "show", unit.name, "--property=ActiveState,FragmentPath,"
+                  "DropInPaths,UnitFileState,Job,LoadState")
+    data = dict(line.split("=", 1) for line in result.splitlines() if "=" in line)
+    if (not data.get("ActiveState") or data.get("Job")
+            or data.get("LoadState") not in ("loaded", "not-found")):
+        raise ValueError(f"Cannot confirm {unit.name} is idle")
+    return data
+
+
 def require(condition, message):
     if not condition:
         raise SystemExit(message)
@@ -189,10 +199,11 @@ def initial_files(source):
 
 
 @contextlib.contextmanager
-def initialize(source):
-    files = initial_files(source)
+def initialize(source, *, files=None):
+    if files is None:
+        files = initial_files(source)
     created = []
-    new_units = any(dest in (SERVICE, TIMER) for dest, _, _ in files)
+    new_units = any(dest.parent == SERVICE.parent for dest, _, _ in files)
     enabled = False
     try:
         for dest, src, mode in files:

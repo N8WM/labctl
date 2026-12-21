@@ -33,6 +33,8 @@ before deciding whether to proceed.
 
 ## Redirect output
 
+For recurring outage and recovery alerts, see [scheduled checks](health.md#scheduled-checks).
+
 Save a report with `labctl health --json > health.json` or pipe it to
 another command. Redirected reports omit colors and live dashboard frames.
 Diagnostics go to standard error. Check the exit status even when the JSON
