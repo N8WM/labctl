@@ -7,7 +7,7 @@ import re
 import subprocess
 import sys
 
-from scripts import install as site, ownership
+from scripts import install as site, monitoring, ownership
 from updater import execution, notices, sessions, single
 
 
@@ -19,6 +19,7 @@ class Plan:
     keep: dict = field(default_factory=dict)
     blocked: list = field(default_factory=list)
     stop_timer: bool = False
+    stop_monitor: bool = False
     ledger: bool = False
 
     def retained(self):
@@ -29,6 +30,8 @@ class Plan:
         print("  Labctl  /  Uninstall" + ("  (dry run)" if detailed else ""))
         if self.ledger and detailed:
             print(f"  Remove  {site.BASE/ownership.LEDGER}")
+        if self.stop_monitor:
+            print("  Stop monitoring timer")
         if self.stop_timer:
             print("  Stop startup timer")
         if self.releases and not detailed:
@@ -48,20 +51,10 @@ class Plan:
             print("  Review  " + reason, file=sys.stderr)
 
 
-def state(unit):
-    result = site.read("systemctl", "show", unit.name, "--property=ActiveState,FragmentPath,"
-                       "DropInPaths,UnitFileState,Job,LoadState")
-    data = dict(line.split("=", 1) for line in result.splitlines() if "=" in line)
-    if (not data.get("ActiveState") or data.get("Job")
-            or data.get("LoadState") not in ("loaded", "not-found")):
-        raise ValueError(f"Cannot confirm {unit.name} is idle")
-    return data
-
-
 def idle():
     if sessions.snapshot() is not None:
         raise ValueError("Finish the managed Labctl session first")
-    service = state(site.SERVICE)
+    service = site.unit_state(site.SERVICE)
     if service["ActiveState"] not in ("inactive", "failed"):
         raise ValueError("Startup checks are in progress")
     return service
@@ -70,7 +63,7 @@ def idle():
 def plan():
     p = Plan()
     service = idle()
-    timer = state(site.TIMER)
+    timer = site.unit_state(site.TIMER)
     for path in (site.BASE, site.RELEASES):
         ownership.safe_parent(path)
         if os.path.lexists(path) and (path.is_symlink() or not path.is_dir()):
@@ -127,6 +120,7 @@ def plan():
                           (timer.get("UnitFileState") == "enabled" and enabled not in p.links)):
         p.blocked.append("Unexpected startup timer enablement")
 
+    monitor_plan(p, records)
     for link in (site.PUBLIC, site.PREVIOUS, site.CURRENT):
         ownership.safe_parent(link)
         if not os.path.lexists(link):
@@ -153,10 +147,40 @@ def plan():
     return p
 
 
+def monitor_plan(p, records):
+    timer, service, link = monitoring.paths()
+    path = monitoring.STATE
+    ownership.safe_parent(path)
+    if os.path.lexists(path):
+        if monitoring.verified(path, records):
+            p.files[path] = records[str(path)]
+        else:
+            p.keep[path] = "unverified monitoring state"
+    if not any(os.path.lexists(unit) for unit in (timer, service, link)):
+        return
+    enabled, active = monitoring.inspect_units()
+    existing = [unit for unit in (timer, service) if os.path.lexists(unit)]
+    if timer not in existing or not all(monitoring.verified(unit, records) for unit in existing):
+        for unit in existing:
+            p.keep[unit] = "custom or unverified monitoring integration"
+        if active or enabled:
+            p.blocked.append("Review and disable unmanaged monitoring before retrying")
+        return
+    if enabled:
+        p.links[link] = timer
+    p.stop_monitor = active
+    for unit in existing:
+        p.files[unit] = records[str(unit)]
+
+
 def apply(p):
+    timer, service, link = monitoring.paths()
+    if p.stop_monitor:
+        subprocess.run(["systemctl", "stop", timer.name], check=True, timeout=30)
+        p.stop_monitor = False
     if p.stop_timer:
         subprocess.run(["systemctl", "stop", site.TIMER.name], check=True, timeout=30)
-        if state(site.TIMER)["ActiveState"] != "inactive":
+        if site.unit_state(site.TIMER)["ActiveState"] != "inactive":
             raise ValueError("Startup timer did not stop")
         p.stop_timer = False
     if plan() != p:
@@ -169,13 +193,16 @@ def apply(p):
             raise ValueError(f"File changed during removal: {path}")
     # Remove boot integration before the command or its target.
     for path in p.links:
-        if path.name == site.TIMER.name:
+        if path.name in (site.TIMER.name, timer.name):
             path.unlink()
-    for path in (site.TIMER, site.OVERRIDE, site.SERVICE):
+    units = (timer, service, site.TIMER, site.OVERRIDE, site.SERVICE)
+    for path in units:
         if path in p.files:
             path.unlink()
-    if any(unit in p.files for unit in (site.SERVICE, site.TIMER, site.OVERRIDE)):
+    if any(unit in p.files for unit in units):
         subprocess.run(["systemctl", "daemon-reload"], check=True, timeout=30)
+    if monitoring.STATE in p.files:
+        monitoring.STATE.unlink()
     if site.HEALTH in p.files:
         site.HEALTH.unlink()
     for link in (site.PUBLIC, site.PREVIOUS, site.CURRENT):

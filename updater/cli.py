@@ -127,6 +127,8 @@ labctl update selects the host and all eligible guests by default.""")
     filters.add_argument("--boots", action="store_true", help="show post-boot reports instead of runs")
     filters.add_argument("--priority", choices=(*findings.LEVELS, "unclassified"),
                          help="filter by highest recorded finding priority")
+    monitor = add("monitor", "Manage scheduled health checks", machine=False)
+    monitor.add_argument("operation", choices=("status", "enable", "disable"))
     tools = add("self", "Manage Labctl releases independently of maintenance", machine=False)
     modes = tools.add_subparsers(dest="operation", required=True)
     modes.add_parser("check", help="check for a newer published release now", allow_abbrev=False)
@@ -174,6 +176,9 @@ def execute(root, opt, managed):
             from scripts import uninstall
             return uninstall.run(opt.dry_run)
         stack.enter_context(deployment_guard("/opt/labctl"))
+        if action == "monitor":
+            from . import monitor
+            return monitor.manage(opt.operation)
         if action == "self":
             if opt.operation == "check":
                 from .notices import check

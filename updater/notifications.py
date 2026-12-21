@@ -1,4 +1,4 @@
-"""Shared recovery mail. Only the managed workflows decide when to send it."""
+"""Shared Labctl mail. Only the managed workflows decide when to send it."""
 from dataclasses import dataclass
 from email.message import EmailMessage
 from html import escape
@@ -46,6 +46,23 @@ def recovery(node, total, issues, *, startup=False, error="", post_update=False)
     summary = node
     if count:
         summary += f" · {count} of {total} {unit}s failed verification" if total != 1 else f" · 1 {unit} failed verification"
+    return render(subject, label, summary, command, issues, error)
+
+
+def monitoring(node, issues):
+    up = sum(item.reason == "recovered" for item in issues)
+    down = len(issues) - up
+    counts = []
+    if down:
+        counts.append(f"{down} outage" + ("s" if down != 1 else ""))
+    if up:
+        counts.append(f"{up} recover" + ("ies" if up != 1 else "y"))
+    subject = ", ".join(counts)
+    return render(subject, "Scheduled health", node + " · " + subject,
+                  "labctl monitor status", issues)
+
+
+def render(subject, label, summary, command, issues, error=""):
     plain = [label, summary]
     rich = ['<div style="font-family:system-ui,sans-serif;font-size:16px;line-height:1.45;max-width:36em">',
             f'<h2 style="font-size:20px;margin:0">{label}</h2>',
@@ -58,7 +75,8 @@ def recovery(node, total, issues, *, startup=False, error="", post_update=False)
         if issue.progress:
             reason += " " + issue.progress
         plain.extend(["", issue.name, reason])
-        rich.extend(['<div style="margin-top:20px;padding-left:12px;border-left:3px solid #d58a27">',
+        color = "#33966b" if issue.reason == "recovered" else "#d58a27"
+        rich.extend([f'<div style="margin-top:20px;padding-left:12px;border-left:3px solid {color}">',
                      f"<strong>{escape(issue.name)}</strong><br>{escape(reason)}"])
         if issue.checks:
             plain.append("Last failed checks")

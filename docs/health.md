@@ -10,6 +10,47 @@ labctl health web -v
 labctl health web --json
 ```
 
+## Scheduled checks
+
+Monitoring is off by default. Review your health scripts and confirm that
+mail to `root` reaches you before enabling it. Run these on the host as root.
+
+```sh
+labctl monitor enable
+labctl monitor status
+```
+
+The first round starts about ten minutes after enabling the timer or
+booting. The next round starts five minutes after the previous one ends.
+Each round checks the host and up to four targets at a time, using the
+existing health probes without update preflights or immediate retries.
+The service has a ten-minute timeout. A busy maintenance lock, unfinished
+maintenance session or startup check skips the round. If a check is
+already running, wait for it to finish before starting maintenance.
+
+- Two failing observations of the same check trigger one alert. Further
+  failures stay silent. One explicit pass sends a recovery with the
+  approximate time since the first failure and resets the alert.
+- Labctl groups changes into one email per round. It retries a failed mail
+  submission when the next observation confirms the same condition.
+  Delivery can repeat if the process exits after submission but before
+  recording it. Keep secrets out of check names and reasons.
+- Each guest name and ID has independent checks. A script with no receipt
+  counts as one check. A probe failure, such as a connection error, is
+  tracked separately. A successful connection cannot clear a failed service.
+- Stopped, disabled, locked or mismatched guests are skipped. This also
+  means unexpected power-offs do not trigger alerts. Missing or renamed
+  checks leave previous incidents open. A skipped round cannot confirm
+  either an outage or a recovery. Manual and maintenance checks have
+  independent results and never change scheduled alert state.
+
+`labctl monitor status` shows the timer, last completed check time and
+pending or confirmed failures. For missed rounds or mail errors, inspect
+`journalctl -u labctl-monitor.service`. Use `labctl monitor disable` before
+planned work outside Labctl. This stops the timer and keeps outage state
+for the next enable. See [installation and removal](install.md#scheduled-monitoring)
+for file locations and rollback behavior.
+
 ## Preflights
 
 Run `labctl health` for the host and all eligible guests.

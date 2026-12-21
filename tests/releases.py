@@ -504,7 +504,7 @@ class Packaging(unittest.TestCase):
                 path.mkdir()
                 path = path/"fixture"
             path.write_text("v1.2.3\n")
-        for name in ("install.sh", "tests/run", "bootstrap.py", "bin/labctl"):
+        for name in ("install.sh", "tests/run", "bootstrap.py", "bin/labctl", "bin/monitor"):
             path = self.repo/name
             path.touch()
             path.chmod(0o755)

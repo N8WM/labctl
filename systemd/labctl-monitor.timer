@@ -1,0 +1,10 @@
+[Unit]
+Description=Schedule Labctl health checks
+
+[Timer]
+OnActiveSec=10min
+OnUnitInactiveSec=5min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target
