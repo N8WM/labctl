@@ -42,3 +42,18 @@ For live installer changes, use a disposable Proxmox host. Check root
 and regular administrator setup, cancellation, repeat installation,
 configuration preservation and [rollback](../updates.md#roll-back).
 Verify the previous revision before approving any switch.
+
+## Test footprint changes
+
+Use temporary paths and simulated services, following `tests/install.py` and
+`tests/uninstall.py`. Exercise the operation that creates the artifact,
+including first use or opt-in setup. Compare the files and enabled units
+before and after the operation.
+
+1. Verify a dry run and cancellation leave files and service state unchanged.
+2. Check that removal matches the preview. Confirm retained paths appear
+   in the receipt without printing file contents or secrets.
+3. Cover missing ownership records, replaced files and busy services.
+   Preserve unknown items and stop if removal would break active services.
+4. Check that repeated removal is safe and reinstall reuses site data.
+   For scheduled jobs, test disabling and re-enabling independently of removal.

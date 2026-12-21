@@ -21,7 +21,8 @@ pass the exact committed VERSION as a second argument, for example
 `./scripts/check-package /tmp/labctl-build "$(cat VERSION)"`. The snapshot label is
 reserved for tests. Byte equality is checked within one build environment.
 
-The source export includes the reviewed workflows and release notes configuration.
+The source export includes the reviewed workflows, pull request template
+and release notes configuration.
 Release packages omit GitHub configuration, Git metadata and site data.
 Self-update stages this archive only after provenance verification.
 The direct `./install.sh` workflow still requires a clean Git checkout.

@@ -32,6 +32,23 @@ machine. Avoid testing changes against live guests.
 - Keep changes to packaging and release verification consistent with the
   [maintainer guide](docs/development/releases.md).
 
+## Review the installation footprint
+
+When scoping a change, identify what it creates, modifies or retires on
+the host or guests. Include files created on first use, timers, enabled
+services, caches, logs, package sources and shared dependencies. Record
+the expected cleanup in the issue before adding persistent state.
+
+- Reuse existing paths and ownership checks. Share definitions between
+  setup and removal where possible. Keep unrelated refactoring separate.
+- In the same PR, update the [uninstall preview and receipt](docs/install.md#uninstall).
+  Remove only verified, unchanged Labctl-owned items. Preserve site data,
+  shared dependencies and uncertain files. List retained locations concisely
+  and document any shared or guest resources left in place.
+- Account for upgrades from older versions, rollback and reinstall.
+  Add [lifecycle tests](docs/development/testing.md#test-footprint-changes)
+  and update the operator guide before merging.
+
 ## Open a pull request
 
 Target `main` and link the issue. For release notes, maintainers label the

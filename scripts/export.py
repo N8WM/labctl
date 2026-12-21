@@ -14,7 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 PATHS = (".gitignore", "LICENSE", "README.md", "CONTRIBUTING.md", "install.sh", "bootstrap.py", "bin", "docs", "examples",
          "scripts", "systemd", "tests", "updater")
 
-GITHUB_FILES = (".github/release.yml", ".github/workflows/ci.yml",
+GITHUB_FILES = (".github/pull_request_template.md", ".github/release.yml",
+                ".github/workflows/ci.yml",
                 ".github/workflows/release.yml", ".github/workflows/release-prep.yml")
 
 
