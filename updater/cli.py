@@ -85,8 +85,8 @@ def display(report, *, verbose=False):
         print(report["error"], file=sys.stderr)
 
 
-def build_parser():
-    parser = argparse.ArgumentParser(
+def build_parser(parser_class=argparse.ArgumentParser):
+    parser = parser_class(
         prog="labctl", allow_abbrev=False,
         usage="%(prog)s COMMAND [TARGET ...] [OPTIONS]",
         description="Labctl. Only update can start maintenance.",
@@ -146,7 +146,19 @@ labctl update selects the host and all eligible guests by default.""")
 
 
 def main(root, args=None, *, managed=False):
-    parser = build_parser()
+    from . import notices
+
+    def invoke(run, options=None):
+        return notices.interactive(root, options, managed, run)
+
+    # argparse prints help and exits before dispatch. Subparsers inherit
+    # the same parser class, including nested commands such as self update.
+    class Parser(argparse.ArgumentParser):
+        def print_help(self, file=None):
+            show = super().print_help
+            return invoke(lambda: show(file))
+
+    parser = build_parser(Parser)
     opt = parser.parse_args(args)
     action = opt.action
     if action is None:
@@ -161,8 +173,7 @@ def main(root, args=None, *, managed=False):
     if action == "update" and "host" in opt.targets and opt.targets != ["host"]:
         print("Use host alone or omit targets for combined maintenance.", file=sys.stderr)
         return 2
-    from . import notices
-    return notices.interactive(root, opt, managed, lambda: execute(root, opt, managed))
+    return invoke(lambda: execute(root, opt, managed), opt)
 
 
 def execute(root, opt, managed):

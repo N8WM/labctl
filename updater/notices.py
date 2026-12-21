@@ -146,7 +146,11 @@ def interactive_terminal():
 
 
 def begin(root, opt, managed):
-    if (managed or opt.action == "self" or getattr(opt, "json", False)
+    # Help has no parsed options. Release operations either do their own
+    # lookup or can invalidate the installed version during the command.
+    if opt and opt.action == "self" and opt.operation in ("check", "update", "rollback", "uninstall"):
+        return None
+    if (managed or getattr(opt, "json", False)
             or os.environ.get("LABCTL_NO_UPDATE_CHECK") or not interactive_terminal()):
         return None
     installed = current(root)
