@@ -4,6 +4,7 @@ import hashlib
 import io
 import threading
 import json
+import runpy
 from pathlib import Path
 import subprocess
 import sys
@@ -13,7 +14,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from updater import guest_prepare as helper, inventory, jobs, preparation, planner, execution
+from updater import guest_prepare as helper, inventory, jobs, preparation, planner, execution, trust
 
 ZERO = dict(added=0, upgraded=0, names=[], archive_bytes=0)
 TOKEN = "a"*64
@@ -248,6 +249,39 @@ class BatchPreview(unittest.TestCase):
 
 
 class Routing(unittest.TestCase):
+    def test_staged_helper_binds_to_its_own_tree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            final = base/"labctl"
+            stage = base/"staging"
+            (stage/"lib").mkdir(parents=True)
+            path = stage/"lib"/"guest_prepare.py"
+            path.write_bytes(Path(helper.__file__).read_bytes())
+            stage.rename(final)
+            installed = runpy.run_path(str(final/"lib"/path.name))
+            self.assertEqual(installed["WRAPPER"], final/"update")
+            self.assertEqual(installed["PROBE"], final/"lib"/"apt_probe.py")
+            self.assertIn(final/"update", installed["CONFIG"])
+            self.assertIn(installed["PROBE"], installed["CONFIG"])
+            self.assertIn(final/"lib"/path.name, installed["CONFIG"])
+
+    def test_all_routes_use_only_the_guest_tree(self):
+        for route in ("lxc", "ssh", "qga"):
+            for enrolled in (False, True):
+                guest = inventory.Guest("demo", 991, route, user="tester",
+                                        check_files={"update":"a"*64, "backup":"b"*64} if enrolled else {},
+                                        prepare_sha256="a"*64 if enrolled else "")
+                expected = [trust.UPDATER]
+                if enrolled:
+                    expected += [trust.BIN+"/backup", trust.HELPER, trust.APT_PROBE]
+                with patch.object(jobs, "dispatch", return_value=0) as dispatch:
+                    jobs.upgrade(guest, None, receipt=TOKEN if enrolled else None)
+                for argv in (jobs.checks.probe(guest), dispatch.call_args.args[1]):
+                    files, _ = json.loads(argv[argv.index(trust.GUARD)+1])
+                    self.assertEqual([row[0] for row in files], expected)
+                    self.assertIn("/usr/local/libexec/labctl/update", argv)
+                    self.assertNotIn("/usr/local/bin/update", " ".join(argv))
+
     def test_prepare_is_a_different_executable(self):
         for route in ("lxc","ssh","qga"):
             guest=inventory.Guest("demo",991,route,user="account" if route!="lxc" else "",

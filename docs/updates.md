@@ -16,6 +16,11 @@ and exit successfully without downloading assets or changing the rollback target
 
 ## Preview and install
 
+If guests still use `/usr/local/bin/update`, follow the
+[guest migration procedure](configuration.md#migrate-guest-scripts)
+before activating this layout. Self-update and rollback only change the host.
+
+
 Run `labctl self update --dry-run` to verify the release and test it without
 activation. Review the version change and release notes, then run `labctl self update` and
 confirm. Finish any active maintenance session before switching releases.

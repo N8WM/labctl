@@ -65,17 +65,24 @@ avoid printing credentials. Running it directly can change the guest.
 For a non-root VM account, check that the required operations work via
 noninteractive sudo. Limit permissions to the reviewed commands.
 
-Install and review `/usr/local/bin/update` inside the guest. This executable
+Install and review `/usr/local/libexec/labctl/update` inside the guest. This executable
 defines what gets updated, including any application or container work.
 Labctl leaves guest scripts and access permissions to the operator.
-For service checks, add [`/usr/local/bin/health`](health.md#guest-health).
+For service checks, add [`/usr/local/libexec/labctl/health`](health.md#guest-health).
 Without it, a `basic` health result confirms connectivity only.
+
+Only `update` is required for guest updates. Invoke it locally by its full
+path when you intend to perform maintenance. Labctl never scans the
+directory for operations. Keep optional `health` and named commands such
+as `backup` beside `update`. Private APT helpers belong in `lib/`.
+No workflow file is required. [Moving an existing guest](#migrate-guest-scripts)
+requires coordinating the host and guest changes.
 
 ### Check existing guest permissions
 
-Before upgrading Labctl, inspect each guest with `namei -l /usr/local/bin/update`.
+Before upgrading Labctl, inspect each guest with `namei -l /usr/local/libexec/labctl/update`.
 Repeat for helpers listed in `check_files` and, on fresh-preview guests, for
-`guest_prepare.py` and `apt_probe.py` under `/usr/local/lib/homelab-updater`.
+`guest_prepare.py` and `apt_probe.py` under `/usr/local/libexec/labctl/lib`.
 Use the guest's own root account as the owner, including inside containers.
 
 - Every parent through `/` must be a root-owned directory. No component
@@ -102,6 +109,48 @@ administrative changes during maintenance. These checks assume trusted guest
 root and system tools. Review dependencies loaded by custom scripts yourself,
 including sourced files, interpreter imports and commands invoked by health
 checks. Labctl cannot infer these from arbitrary script contents.
+
+### Migrate guest scripts
+
+The host uses one layout for every enabled guest. It never tries a legacy
+command when a file is missing. The host's own `/usr/local/bin/health`
+stays in place. Guest files and sudo grants are operator-managed.
+
+1. Finish active sessions, including any waiting for confirmation. Record
+   the monitoring state and pause scheduled checks during cutover. Save
+   the current release, inventory, private mirrors, guest scripts, owners,
+   modes and sudo rules. Keep the original files available for rollback.
+2. Stage a root-owned sibling of `/usr/local/libexec/labctl` on each guest.
+   Copy the reviewed `/usr/local/bin/update`, optional `health` and declared
+   helper commands there. Update absolute paths, re-exec calls, helper
+   imports and any embedded pins. Do not copy unrelated commands or link
+   to the old tree. For fresh previews, install this release's two APT
+   helpers under `lib/` instead of `/usr/local/lib/homelab-updater/` and
+   update the receipt consumer using [the enrollment steps](#enrollment-and-rollback).
+3. Check syntax, file permissions and dependencies. Prepare the new
+   inventory separately. Recompute `check_files` and `prepare_sha256`
+   from reviewed final bytes. Update exact sudo grants for all new paths,
+   arguments and the **new wrapper digest** in the prepare command.
+   Validate with `visudo -c`. A broad password-required grant can make
+   `sudo -l` succeed without confirming noninteractive access.
+4. With maintenance idle, acquire the host lock using
+   `flock -n /run/home-server-update.lock bash` as root. Stop if busy.
+   In the locked shell, rename each staged directory into its unused final
+   location on the same filesystem and switch the reviewed inventory and
+   grants. Keep unavailable guests disabled until migrated. If interrupted,
+   restore the previous inventory and grants before resuming operations.
+   Exit the shell before running the [host upgrade](updates.md#preview-and-install),
+   which takes the same lock. Keep other operators and jobs paused throughout.
+5. Run `labctl preflight web` and `labctl health web` for each migrated guest.
+   Review and capture changed scripts privately. Discard old previews and
+   start a new run for the next approved maintenance. Resume monitoring
+   only if previously enabled. Retire old files and grants after acceptance.
+
+For rollback, quiesce maintenance again. Restore the previous inventory,
+scripts, permissions, grants and private baselines under the lock. Release
+it before [rolling back Labctl](updates.md#roll-back). Verify the old
+release and service checks before resuming. Never retry an interrupted
+update based on a file move alone.
 
 ## Verify access
 
@@ -136,7 +185,7 @@ Never include shell commands, credentials or private configuration.
 Deeper [preflight checks](health.md#preflights) require reviewing the installed wrapper's check-only
 path, including any helper it calls. Add `[guest.check_files]` immediately under
 the entry with update set to its lowercase SHA-256 and any additional reviewed
-helper basenames mapped to their digests under /usr/local/bin.
+helper basenames mapped to their digests under `/usr/local/libexec/labctl/`.
 Before invoking --check-only, the probe compares those
 digests on the guest. A change requires review before refreshing the digest.
 Remove the optional table to return to basic checks. Do not edit a wrapper
@@ -149,7 +198,7 @@ Place all guest-level settings before the `[guest.check_files]` table.
 ## Configure reboot order
 
 Guest [health scripts](health.md#guest-health) are automatically discovered
-at /usr/local/bin/health. Missing or failed checks prevent a reboot.
+at /usr/local/libexec/labctl/health. Missing or failed checks prevent a reboot.
 Review storage and writer dependencies before enrolling any guest.
 
 Guests with reboot = "parallel" can run together, at most two.
@@ -216,7 +265,7 @@ paths, symlinks and custom APT settings separately before enrollment.
    Verify the guest copy against the reviewed source. Work on one guest at a
    time. The guest remains authoritative.
 2. Install guest_prepare.py as a root-owned executable and apt_probe.py as
-   root-owned source in /usr/local/lib/homelab-updater. Keep the directory
+   root-owned source in /usr/local/libexec/labctl/lib. Keep the directory
    and files non-writable by non-root users. Use the normal transport identity.
    Confirm any necessary sudo permissions separately. Never grant generic
    shell or Python sudo access. The helper only accepts prepare with the

@@ -1,9 +1,10 @@
 """Guest-local checks before dispatch. Keep sudo grants tied to exact paths."""
 import json
 
-BIN = "/usr/local/bin"
+BIN = "/usr/local/libexec/labctl"
+HEALTH = BIN + "/health"
 UPDATER = BIN + "/update"
-LIB = "/usr/local/lib/homelab-updater"
+LIB = BIN + "/lib"
 HELPER = LIB + "/guest_prepare.py"
 APT_PROBE = LIB + "/apt_probe.py"
 
@@ -20,27 +21,35 @@ ERRORS = {
 
 # Sent as constant source, never loaded from the guest site directory. Check
 # from / down before opening anything. Exact sudo paths preclude fd execution.
-GUARD = """
-import hashlib, json, os, stat, sys
+PARENTS = """
+import os, stat
 from pathlib import Path
+
+owner = 0
+
+def check_parents(path, seen):
+    for parent in reversed(path.parents):
+        if parent in seen:
+            continue
+        s = parent.lstat()
+        if not stat.S_ISDIR(s.st_mode) or s.st_uid != owner or s.st_mode & 0o022:
+            raise PermissionError
+        seen[parent] = s
+"""
+
+GUARD = PARENTS + """
+import hashlib, json, sys
 
 def reject(code):
     print(messages[str(code)], file=sys.stderr)
     sys.exit(code)
 
 files, messages = json.loads(sys.argv[1])
-owner = 0
 seen = {}
 try:
     for name, executable, digest in files:
         path = Path(name)
-        for parent in reversed(path.parents):
-            if parent in seen:
-                continue
-            s = parent.lstat()
-            if not stat.S_ISDIR(s.st_mode) or s.st_uid != owner or s.st_mode & 0o022:
-                reject(45)
-            seen[parent] = s
+        check_parents(path, seen)
         s = path.lstat()
         if (not stat.S_ISREG(s.st_mode) or s.st_uid != owner or s.st_mode & 0o6022
                 or s.st_nlink != 1):

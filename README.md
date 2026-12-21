@@ -20,7 +20,7 @@ keeping your site data, see [Uninstall](docs/install.md#uninstall).
 
 Edit `/etc/labctl/inventory.toml` as root. Replace the disabled example
 with a guest’s Proxmox name, ID and connection method. Install
-`/usr/local/bin/update` inside the guest before enabling it.
+`/usr/local/libexec/labctl/update` inside the guest before enabling it.
 See [configuration and guest setup](docs/configuration.md) for examples.
 
 ## Run

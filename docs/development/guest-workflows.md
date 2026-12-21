@@ -30,9 +30,10 @@ rules for variables, retries, cancellation and dependency resolution.
 
 ## Proposed guest interface
 
-Use a single guest-local directory such as `/usr/local/libexec/labctl/`.
-Only `update` is needed for an updatable guest. These names are proposals,
-not installation instructions.
+Guest commands live in `/usr/local/libexec/labctl/`. Only `update` is
+required for maintenance. Labctl discovers `health` separately. The
+standalone `preflight` and `preview` commands below remain proposals.
+A guest can call its own `backup` helper directly.
 
 | Entry | Responsibility |
 | --- | --- |
@@ -107,24 +108,15 @@ ID in an optional, versioned record of observed outcomes. Example payload:
 
 ## Trust and migration
 
-1. For [#37](https://github.com/N8WM/labctl/issues/37), share ownership,
-   path and permission checks across the current entry points first.
-   Include helpers invoked during preparation. Use fixed arguments, exact
-   sudo grants and the least privilege needed for each operation.
-2. For [#4](https://github.com/N8WM/labctl/issues/4) and
-   [#38](https://github.com/N8WM/labctl/issues/38), compare the declared file set
-   and digests against a reviewed baseline before execution. Check helper
-   and manifest changes too. Keep capture explicit and private. Never
-   deploy from the mirror or auto-approve a change. A compromised guest
-   can misreport its own files.
-3. Pilot the directory on one simple guest and one multi-step guest.
-   Stage scripts, review dependencies and sudo rules, update path references
-   in APT receipt validation and capture, then switch under the maintenance
-   lock. Test local invocation, all transports and rollback with fixtures.
-   Restore old paths, permissions and inventory together on rollback.
-   Never guess a legacy wrapper's capabilities by trying flags.
-4. The proposal adds no runtime or state. Before adopting any new layout,
-   document its ownership and removal. Preserve guest scripts, configuration,
-   backup data and private history across host upgrades and uninstall.
-   Include retained locations in the receipt. Avoid maintaining two permanent
-   execution models.
+See [guest migration](../configuration.md#migrate-guest-scripts) for cutover
+and rollback. The transport adapters use the paths in `updater/trust.py`.
+Guest health and capture check the same parent directories, then operate
+on an open descriptor. The standalone APT helper resolves its wrapper
+relative to its own installation. Preserve the host health path separately.
+
+For [#4](https://github.com/N8WM/labctl/issues/4) and
+[#38](https://github.com/N8WM/labctl/issues/38), compare the declared
+commands, optional health script and enrolled APT helpers against a
+reviewed baseline. Keep capture explicit and private. Never deploy from
+the mirror or auto-approve changes. A compromised guest can misreport
+its files.
