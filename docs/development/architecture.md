@@ -19,6 +19,11 @@ and maintenance lock as the installed command on that host.
    service health distinct. `postupdate.py` handles automatic health checks.
    `reboots.py` and `postboot.py` use boot evidence and bounded recovery checks.
 
+## Design proposals
+
+- [Guest workflows](guest-workflows.md) compares ways to organize guest scripts and report steps.
+- [Backup coordination](backups.md) describes how a guest can protect a change and report recovery evidence.
+
 ## Transport adapters
 
 `labctl health` uses the same service probes as scheduled and post-update
