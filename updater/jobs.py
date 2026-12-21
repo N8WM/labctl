@@ -69,21 +69,21 @@ def upgrade(guest, emit, *, receipt=None):
 
 
 def verify(guest, emit):
-    """Exercise the same job transports with check-only payloads, never upgrade."""
+    """Exercise the same job transports with read-only probes, never upgrade."""
     if guest is None:
         status, message = checks.host_check()
         if status != "passed":
             emit(("  " + message + "\n").encode())
         return 0 if status == "passed" else 1
-    code = dispatch(guest, checks.probe(guest), emit, 360 if guest.check_files else 30)
+    code = dispatch(guest, checks.probe(guest), emit, 360)
     if code:
-        _, reason = checks.guest_result(guest, code)
+        _, reason = checks.guest_result(code)
         emit((reason + "\n").encode())
     return code
 
 
 def trial(guests, targets, *, emit, stop_requested):
-    """Internal check-only rehearsal. Revalidate identity immediately before each job."""
+    """Internal preflight rehearsal. Revalidate identity immediately before each job."""
     plan = planner.plan(guests, targets)
     return execution.batch(plan, guests, lock_path=LOCK, job=verify, emit=emit,
                            stop_requested=stop_requested, resources=planner.resources)

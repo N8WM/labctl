@@ -1,49 +1,58 @@
-"""Only invoke the explicit check mode of reviewed wrappers. Never retry as an update."""
+"""Shared maintenance readiness and independent service checks."""
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import subprocess
 from . import backoff, health, transports, trust
 
+# A manual probe distinguishes basic readiness. Jobs only accept exit zero.
+BASIC = 46
 PROBE = """
 set -eu
 account=$1
-mode=$2
+basic=$2
 wrapper=$3
 if [ "$account" != root ]; then
     test "$(/usr/bin/id -un)" = "$account" || exit 42
     /usr/bin/sudo -n -l "$wrapper" >/dev/null 2>&1 || exit 43
 fi
-[ "$mode" = reviewed ] || exit 0
-if [ "$account" = root ]; then
-    exec /usr/bin/timeout 300 "$wrapper" --check-only
+[ "$#" -eq 4 ] || exit "$basic"
+hook=$4
+set -- "$hook"
+if [ "$account" != root ]; then
+    set -- /usr/bin/sudo -n -- "$hook"
 fi
-exec /usr/bin/timeout 300 /usr/bin/sudo -n "$wrapper" --check-only
+# Keep hook exit codes separate from guard and discovery results.
+/usr/bin/timeout -k 5 300 "$@" </dev/null || {
+    rc=$?
+    [ "$rc" -ne 124 ] || exit 124
+    exit 47
+}
 """
 
 
-def probe(guest):
+def probe(guest, *, manual=False):
     account = guest.user if guest.transport != "lxc" else "root"
-    # A fresh-preview pin verifies identity only. It never authorizes --check-only.
-    mode = "reviewed" if guest.check_files else "basic"
-    argv = trust.guard(guest, ["/bin/sh", "-c", PROBE, "preflight", account, mode, trust.UPDATER])
+    args = ["/bin/sh", "-c", PROBE, "preflight", account, str(BASIC if manual else 0), trust.UPDATER]
+    argv = trust.guard(guest, args, preflight=True)
     if guest.transport == "qga":
         argv = ["/usr/sbin/runuser", "-u", account, "--", *argv]
     return argv
 
 
 def guest_check(guest):
-    code = transports.run(guest, probe(guest), 320 if guest.check_files else 20)
-    return guest_result(guest, code)
+    code = transports.run(guest, probe(guest, manual=True), 320)
+    return guest_result(code)
 
 
-def guest_result(guest, code):
+def guest_result(code):
+    if code == BASIC:
+        return "basic", "updater accessible, no preflight script"
     if code:
         reason = {**trust.ERRORS, 42: "unexpected account",
                   43: "sudo permission check failed",
+                  47: "guest preflight failed, check prerequisites and execution permissions",
                   124: "check timed out"}.get(code, f"preflight exited {code}")
         return "failed", reason
-    if guest.check_files:
-        return "passed", "wrapper check passed"
-    return "basic", "updater accessible, no check-only run"
+    return "passed", "guest preflight passed"
 
 
 def host_check():

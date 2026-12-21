@@ -277,8 +277,8 @@ class Routing(unittest.TestCase):
                 with patch.object(jobs, "dispatch", return_value=0) as dispatch:
                     jobs.upgrade(guest, None, receipt=TOKEN if enrolled else None)
                 for argv in (jobs.checks.probe(guest), dispatch.call_args.args[1]):
-                    files, _ = json.loads(argv[argv.index(trust.GUARD)+1])
-                    self.assertEqual([row[0] for row in files], expected)
+                    files, _, hook = json.loads(argv[argv.index(trust.GUARD)+1])
+                    self.assertEqual([row[0] for row in files], expected + ([trust.PREFLIGHT] if hook else []))
                     self.assertIn("/usr/local/libexec/labctl/update", argv)
                     self.assertNotIn("/usr/local/bin/update", " ".join(argv))
 

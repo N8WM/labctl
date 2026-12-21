@@ -124,24 +124,83 @@ class Checks(unittest.TestCase):
                                     capture_output=True, check=True, timeout=5)
             self.assertEqual(json.loads(result.stdout)["mode"], "list")
 
-    def test_script_guard(self):
+    def test_standalone_preflight(self):
         with tempfile.TemporaryDirectory() as path:
-            script = Path(path)/"update"
-            marker = Path(path)/"args"
-            script.write_text('#!/bin/sh\necho "$@" >> args\nexit 17\n')
-            script.chmod(0o700)
-            digest = hashlib.sha256(script.read_bytes()).hexdigest()
-            def run(files, pin=""):
-                guest = replace(LXC, check_files=files, prepare_sha256=pin)
-                return fixture(path, checks.probe(guest)).returncode
-            self.assertEqual(run({}), 0)
+            root = Path(path)
+            wrapper = root/"update"
+            wrapper.write_text("#!/bin/sh\ntouch updated\nexit 17\n")
+            wrapper.chmod(0o700)
+            digest = hashlib.sha256(wrapper.read_bytes()).hexdigest()
+            hook = root/"preflight"
+
+            def run(files, manual=True):
+                guest = replace(LXC, check_files=files)
+                result = fixture(path, checks.probe(guest, manual=manual))
+                self.assertFalse((root/"updated").exists())
+                return result.returncode
+
+            pins = {"update": digest}
+            self.assertEqual(run({}), checks.BASIC)
+            self.assertEqual(run(pins), checks.BASIC)
+            self.assertEqual(run(pins, False), 0)
             self.assertEqual(run({"update": "0"*64}), 44)
-            self.assertEqual(run({"update": digest, "backup": digest}), 41)
-            self.assertFalse(marker.exists())
-            self.assertEqual(run({"update": digest}), 17)
-            self.assertEqual(marker.read_text(), "--check-only\n")
-            script.chmod(0o600)
+            self.assertEqual(run(dict(pins, backup=digest)), 41)
+            self.assertEqual(run(dict(pins, preflight=digest)), 41)
+            hook.write_text('#!/bin/sh\ntest "$#" = 0 || exit 1\necho checked >> calls\n')
+            hook.chmod(0o700)
+            pins["preflight"] = hashlib.sha256(hook.read_bytes()).hexdigest()
+            for manual in (True, False):
+                self.assertEqual(run({}, manual), 0)
+                self.assertEqual(run(pins, manual), 0)
+            self.assertEqual((root/"calls").read_text().splitlines(), ["checked"]*4)
+            hook.write_text("#!/bin/sh\nexit 46\n")
+            self.assertEqual(run(pins), 44)
+            for manual in (True, False):
+                self.assertEqual(run({}, manual), 47)
+            hook.write_text("#!/bin/sh\nexec /bin/sleep 5\n")
+            args = checks.probe(LXC)
+            i = args.index(checks.PROBE)
+            args[i] = checks.PROBE.replace("-k 5 300", "-k 1 0.1")
+            self.assertEqual(fixture(path, args).returncode, 124)
+            self.assertFalse((root/"updated").exists())
+            hook.chmod(0o600)
             self.assertEqual(run({}), 41)
+            hook.chmod(0o777)
+            self.assertEqual(run({}, False), 45)
+            hook.unlink()
+            hook.symlink_to("missing")
+            self.assertEqual(run({}), 45)
+            hook.unlink()
+            wrapper.chmod(0o600)
+            self.assertEqual(run({}), 41)
+
+    def test_vm_preflight_uses_exact_sudo_command(self):
+        with tempfile.TemporaryDirectory() as path:
+            root = Path(path)
+            for name, text in {
+                "update": "touch updated",
+                "preflight": "touch checked",
+                "id": "echo tester",
+                "sudo": ('printf "%s\\n" "$*" >> commands\n'
+                         'if [ "$2" = -l ]; then exit 0; fi\n'
+                         'test "$*" = "-n -- ./preflight" || exit 1\n'
+                         'exec "$3"'),
+            }.items():
+                (root/name).write_text("#!/bin/sh\n"+text+"\n")
+                (root/name).chmod(0o700)
+            for guest in (SSH, QGA):
+                argv = checks.probe(guest)
+                if guest == QGA:
+                    self.assertEqual(argv[:4], ["/usr/sbin/runuser","-u","tester","--"])
+                    argv = argv[4:]
+                i = argv.index(checks.PROBE)
+                argv[i] = checks.PROBE.replace("/usr/bin/sudo", "./sudo").replace("/usr/bin/id", "./id")
+                self.assertEqual(fixture(path, argv).returncode, 0)
+                self.assertTrue((root/"checked").exists())
+                (root/"checked").unlink()
+                self.assertFalse((root/"updated").exists())
+            self.assertEqual((root/"commands").read_text().splitlines(),
+                             ["-n -l ./update", "-n -- ./preflight"]*2)
 
     def test_guard_rejects_unsafe_paths_even_without_hashes(self):
         with tempfile.TemporaryDirectory() as path:
@@ -272,7 +331,7 @@ class Checks(unittest.TestCase):
                 planner.socket, "gethostname", return_value="local"), patch.object(
                 host, "local_node", return_value=True) as local, patch.object(
                 checks, "host_check", return_value=("passed", "clean")) as audit, patch.object(
-                transports, "run", return_value=0) as run, patch.object(
+                transports, "run", side_effect=lambda g, *_: checks.BASIC if g == LXC else 0) as run, patch.object(
                 checks.health, "status", return_value="basic") as health, patch.object(
                 subprocess, "Popen", side_effect=AssertionError):
             report = call("preflight")
@@ -282,12 +341,13 @@ class Checks(unittest.TestCase):
             health.assert_not_called()
             self.assertEqual(run.call_count, 2)
             run.reset_mock()
+            run.side_effect = None
             run.return_value = 44
             failed = call("preflight", "--group", "vm", expected=1)["items"]
             self.assertEqual([r["status"] for r in failed], ["failed", "disabled"])
             self.assertIn("review required", failed[0]["detail"])
             run.assert_called_once()
-            self.assertEqual(run.call_args.args[1], checks.probe(reviewed))
+            self.assertEqual(run.call_args.args[1], checks.probe(reviewed, manual=True))
             run.reset_mock()
             result = call("health", "box")
             self.assertEqual(result["mode"], "check")
@@ -313,7 +373,8 @@ class Checks(unittest.TestCase):
             log = []
             self.assertEqual(jobs.verify(guest, log.append), 44)
             dispatch.assert_called_once()
-            self.assertEqual(dispatch.call_args.args[1], direct.call_args.args[1])
+            self.assertEqual(direct.call_args.args[1], checks.probe(guest, manual=True))
+            self.assertEqual(dispatch.call_args.args[1], checks.probe(guest))
             self.assertIn(b"review required", b"".join(log))
 
     def test_invalid_review(self):
@@ -341,7 +402,7 @@ class Checks(unittest.TestCase):
             with self.assertRaises(transports.TransportError):
                 checks.guest_check(QGA)
         run.return_value = subprocess.CompletedProcess([],0,'{"exited":1,"exitcode":0}')
-        self.assertEqual(checks.guest_check(QGA)[0],"basic")
+        self.assertEqual(checks.guest_check(QGA)[0],"passed")
 
     @patch.object(transports,"run")
     def test_skip(self, run):
@@ -355,7 +416,7 @@ class Checks(unittest.TestCase):
         def result(guest, argv, timeout):
             if guest.name == "one":
                 raise subprocess.TimeoutExpired("x", 10)
-            return 17 if guest.name == "two" else 0
+            return 17 if guest.name == "two" else checks.BASIC
         run.side_effect = result
         guests=[replace(LXC,name=n,id=i) for i,n in enumerate(["one","two","three"],900)]
         rows=[dict(name=g.name,status="planned") for g in guests]
