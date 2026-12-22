@@ -3,7 +3,8 @@
 Use a root shell on the host. The guest is authoritative. Capture copies
 files into a private Git working tree for review. It never executes them,
 deploys them, updates inventory pins or approves a baseline. Updates and
-health checks leave the mirror alone.
+health checks leave the mirror alone. Use [guest file review](configuration.md#review-guest-files)
+for maintenance checks, including on sites without Git.
 
 ## Set up the mirror
 

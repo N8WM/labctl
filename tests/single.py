@@ -36,6 +36,8 @@ class Trial(unittest.TestCase):
         apply(patch.object(inventory,"load",return_value=[self.g]))
         apply(patch.object(single,"LOG_DIR",self.logs))
         apply(patch.object(jobs,"LOCK",self.base/"lock"))
+        from updater import review
+        self.inspect = apply(patch.object(review, "inspect", return_value=review.Result("a"*64, (), {})))
         self.preview=apply(patch.object(single.preparation,"preview",return_value=({"error":"unavailable"},None)))
         self.answer=apply(patch("builtins.input",return_value="y"))
         self.rows=apply(patch.object(planner,"resources",return_value=[self.row]))
@@ -298,7 +300,7 @@ class Trial(unittest.TestCase):
         token="b"*64
         self.preview.return_value=(estimate,token)
         def confirm(prompt):
-            self.preview.assert_called_once_with(self.g,self.row["node"])
+            self.preview.assert_called_once_with(self.g,self.row["node"], "a"*64)
             self.upgrade.assert_not_called()
             return "Y"
         self.answer.side_effect=confirm
@@ -371,6 +373,15 @@ class Trial(unittest.TestCase):
         self.assertNotIn("0.00 MB", text)
         self.upgrade.assert_not_called()
 
+    def test_untracked_requires_explicit_yes(self):
+        from updater import review
+        self.inspect.return_value = review.Result("a"*64, (("untracked", "update"),), {})
+        self.answer.return_value = ""
+        self.assertEqual(self.invoke(), 2)
+        self.assertIn("[y/N]", self.answer.call_args.args[0])
+        self.verify.assert_not_called()
+        self.upgrade.assert_not_called()
+
     def test_standard_default_runs_once(self):
         self.answer.return_value = ""
         self.assertEqual(self.invoke(), 0)
@@ -438,7 +449,7 @@ class Trial(unittest.TestCase):
         self.upgrade.assert_not_called()
 
     def test_stream_and_log(self):
-        def simulate(g,emit):
+        def simulate(g,emit,**kwargs):
             self.assertEqual(g,self.g)
             emit(b"sample output")
             self.assertNotIn(b"sample output",self.out.buffer.getvalue())
@@ -463,7 +474,7 @@ class Trial(unittest.TestCase):
         self.upgrade.assert_not_called()
 
     def test_interrupt_preflight(self):
-        def interrupt(g,emit):
+        def interrupt(g,emit,**kwargs):
             single.signal.raise_signal(single.signal.SIGINT)
             return 0
         self.verify.side_effect=interrupt
@@ -471,7 +482,7 @@ class Trial(unittest.TestCase):
         self.upgrade.assert_not_called()
 
     def test_interrupt_during_update(self):
-        def finish(g,emit):
+        def finish(g,emit,**kwargs):
             single.signal.raise_signal(single.signal.SIGINT)
             emit(b"completed")
             return 0

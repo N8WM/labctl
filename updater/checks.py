@@ -29,10 +29,10 @@ fi
 """
 
 
-def probe(guest, *, manual=False):
+def probe(guest, *, manual=False, snapshot=None):
     account = guest.user if guest.transport != "lxc" else "root"
     args = ["/bin/sh", "-c", PROBE, "preflight", account, str(BASIC if manual else 0), footprint.load().update]
-    argv = trust.guard(guest, args, preflight=True)
+    argv = trust.guard(guest, args, preflight=True, snapshot=snapshot)
     if guest.transport == "qga":
         argv = ["/usr/sbin/runuser", "-u", account, "--", *argv]
     return argv

@@ -129,6 +129,8 @@ class BatchPreview(unittest.TestCase):
         rows = [dict(vmid=g.id,name=g.name,node=node,type="lxc",status="running") for g in self.guests]
         self.resources = stack.enter_context(patch.object(planner,"resources",return_value=rows))
         self.plan = planner.plan(self.guests,["guests"])
+        from updater import review
+        self.inspect = stack.enter_context(patch.object(review, "inspect", return_value=review.Result("a"*64, (), {})))
         self.fresh = stack.enter_context(patch.object(preparation,"fresh",return_value=(ZERO,TOKEN)))
         self.cached = stack.enter_context(patch.object(preparation.apt_preview,"probe",return_value=ZERO))
         stack.enter_context(patch.object(jobs,"dispatch",side_effect=AssertionError))
@@ -236,7 +238,7 @@ class BatchPreview(unittest.TestCase):
 
     def test_two_workers_and_release_before_prompt(self):
         gate = threading.Barrier(2,timeout=5)
-        def estimate(g,node):
+        def estimate(g,node,snapshot):
             gate.wait()
             return ZERO, TOKEN if g.prepare_sha256 else None
         def answer(prompt):

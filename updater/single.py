@@ -7,7 +7,7 @@ import subprocess
 import sys
 import uuid
 
-from . import host, host_reboot, postupdate, confirmation, preparation, execution, jobs, planner, retention, dashboard, reboots
+from . import review, host, host_reboot, postupdate, confirmation, preparation, execution, jobs, planner, retention, dashboard, reboots
 from .guest_job import GuestJob
 
 LOG_DIR = Path("/var/log/homelab-updater")
@@ -43,17 +43,18 @@ def run(guests, name, *, on_confirm=None):
         return 1
     confirmation.header(guest, plan["node"])
     try:
+        result = review.gate(plan, selected)[name]
         with dashboard.Dashboard(plan, "PREPARING") as board:
-            estimate, receipt = board.prepare(name, preparation.preview, guest, plan["node"])
+            estimate, receipt = board.prepare(name, preparation.preview, guest, plan["node"], result.snapshot)
         confirmation.packages(estimate, bool(receipt))
-        if not confirmation.confirm("Proceed?", default_yes=True):
+        if not confirmation.confirm("Proceed?", default_yes=not result.findings):
             print("  Cancelled. No update started.")
             return 2
     except (EOFError, KeyboardInterrupt):
         print("\nCancelled. No update started.")
         return 2
 
-    approved = preparation.Prepared(guest, estimate, receipt)
+    approved = preparation.Prepared(guest, estimate, receipt, snapshot=result.snapshot)
     return execute(plan, [approved], on_confirm=on_confirm, batch=False)
 
 
@@ -114,6 +115,7 @@ def execute(plan, approved, *, on_confirm, batch):
     if (not approved or plan["error"] or (not batch and len(guests) != 1)
             or (combined and (not batch or approved[0].versions is None))
             or planned != [(a.guest.name,a.guest.id,a.guest.transport) for a in approved]
+            or any(not item.snapshot for item in guest_items)
             or any(g.name == "host" or not g.enabled for g in guests)):
         raise ValueError("Approved guest list does not match plan")
     confirmed(on_confirm)

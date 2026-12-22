@@ -165,3 +165,15 @@ def scan(root, exact, safe_directory, safe_file, content=None):
     except Limit:
         return ["limit", []]
     return ["done", sorted(rows.items())]
+
+
+def fingerprint(rows):
+    """Bind a single run to the complete set of readable files and their modes."""
+    import json
+    files = []
+    for path, evidence in rows:
+        if evidence[0] == "ok":
+            files.append((path, *evidence[1:]))
+        elif evidence[0] not in ("absent", "excluded"):
+            return None
+    return hashlib.sha256(json.dumps(sorted(files), ensure_ascii=True).encode()).hexdigest()

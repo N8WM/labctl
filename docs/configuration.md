@@ -235,6 +235,56 @@ Use `prepare_sha256` only after [enrolling a compatible wrapper](#guest-apt-prep
 If both digests are present, `prepare_sha256` must equal `check_files.update`.
 Place all guest-level settings before the `[guest.check_files]` table.
 
+## Review guest files
+
+Before package preparation, Labctl checks every eligible guest's code
+directory against the host inventory. This includes private helpers,
+preflight and health scripts. Capture exclusions cannot hide code from
+review. [Discovery limits and protected names](#guest-file-discovery)
+apply. Keep secrets, caches and unrelated files outside this directory.
+Configuration captures elsewhere are outside this comparison.
+
+Run `labctl review web` on the host. This read-only command lists findings
+and prints a proposed `[guest.reviewed_files]` table for unpinned files.
+It needs no Git repository. An offline or incomplete scan cannot produce
+a usable baseline.
+
+| Finding | What to do |
+| --- | --- |
+| Changed | Inspect the modification. Restore the file or revise the reviewed digest. |
+| Missing | Check the installation and whether the file was intentionally retired. |
+| Untracked | Check the file before trusting it. This refers to inventory coverage, irrespective of Git status. |
+| Unverifiable | Check guest identity, access, ownership, permissions and discovery limits. |
+
+Changed, missing or unverifiable required files block the whole preview.
+Without a `reviewed_files` table, an ordinary guest can still run with
+untracked files after explicit confirmation. The prompt defaults to no.
+Adding the table, even an empty one, requires every discovered code file
+to be covered. An unexpected addition then blocks preparation.
+
+**Migrating existing guests.** Guests using `prepare_sha256` must cover
+both `lib/guest_prepare.py` and `lib/apt_probe.py` before their next update.
+These helpers run before the confirmation prompt. Review each guest once
+before a combined run.
+
+1. Save the current private inventory. Inspect the actual files on the
+   guest and compare against a trusted copy. Use `sha256sum` on the files
+   you reviewed. A compromised guest can misreport its contents.
+2. In `/etc/labctl/inventory.toml`, keep `check_files` and `prepare_sha256`
+   pins in place. Add or replace the proposed table at the end of the
+   corresponding `[[guest]]` entry, before the next guest. Keys are quoted
+   paths relative to `/usr/local/libexec/labctl`. Values are lowercase
+   SHA-256 digests. Never duplicate an existing pin in this table.
+3. Run `labctl review web` again and resolve remaining findings. A normal
+   confirmation only authorizes that run. No command writes this table.
+
+To retire a file, verify its removal and remove its inventory entry
+explicitly. Keep an empty table to retain strict coverage. To roll back,
+restore the matching guest files and saved inventory, then repeat review.
+Older releases without this field require the previous inventory.
+Uninstall retains inventory, including these digests. [Capturing files](capture.md)
+is independent and never approves changes.
+
 ## Configure reboot order
 
 Guest [health scripts](health.md#guest-health) are automatically discovered
@@ -413,9 +463,8 @@ capturing again. Removing the file restores shipped defaults.
 
 ### Guest file discovery
 
-Discovery is an internal read-only operation. It has no standalone command
-and does not run during ordinary maintenance. It walks the guest code
-directory and checks individual configured paths elsewhere. It never
+Discovery is read-only. Review and maintenance scan the guest code
+directory. Explicit capture also checks configured paths elsewhere. It never
 executes discovered scripts, changes permissions or writes to a mirror.
 
 For readable files it returns guest-relative paths, permission bits, byte
