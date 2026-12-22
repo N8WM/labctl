@@ -15,6 +15,8 @@ Use a root shell on the Proxmox host. For a new installation, first
 to yes. Host and batch updates default to no. Reboots always require separate
 approval. Labctl does not back up application data for you.
 
+Use [`labctl capture`](capture.md) separately to review guest files for your private Git mirror.
+
 ## Before you start
 
 Replace `web` with your inventory name. These commands inspect the target

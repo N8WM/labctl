@@ -251,7 +251,8 @@ never repeats an update, reboot request or repair.
 
 ## Version control and rollback
 
-The guest is authoritative. Capture changes on Proxmox using the following
+For the full mirror and flat file migration, see [Capture guest files](capture.md).
+To pull just the health script directly, use the following
 commands, replacing web with the inventory name or using guests for
 the entire running fleet.
 
@@ -259,9 +260,10 @@ the entire running fleet.
 cd /opt/labctl/current
 ./bin/sync-health web
 git -C /etc/labctl/guests status --short
-git -C /etc/labctl/guests diff -- web/health
+git -C /etc/labctl/guests diff -- web/usr/local/libexec/labctl/health
 ```
 
+The helper keeps using `web/health` if that flat copy still exists.
 An `excluded` result means [site capture rules](configuration.md#site-capture-rules)
 skipped that script. Its existing mirror and health checks are unaffected.
 
@@ -273,9 +275,9 @@ local edits and never removes missing files, stages, commits or pushes.
 The mirror can belong to the private site repository or its own Git repository.
 
 ```sh
-git -C /etc/labctl/guests add -- web/health
-git -C /etc/labctl/guests diff --cached -- web/health
-git -C /etc/labctl/guests commit -m "Refresh web health check" -- web/health
+git -C /etc/labctl/guests add -- web/usr/local/libexec/labctl/health
+git -C /etc/labctl/guests diff --cached -- web/usr/local/libexec/labctl/health
+git -C /etc/labctl/guests commit -m "Refresh web health check" -- web/usr/local/libexec/labctl/health
 ```
 
 Before changing a deployed check, preserve its original content, ownership

@@ -1,6 +1,7 @@
 """Read-only probe sent as source. No guest site imports or installed agent."""
 import hashlib
 import os
+import re
 import stat
 
 BASE = "/"
@@ -15,9 +16,17 @@ def protected(parts):
     # A first filter only. Discovery must still check file safety and content.
     name = parts[-1].lower()
     return (parts[0] in {"dev", "proc", "sys", "run"} or
-            any(p in {".git", ".ssh", ".gnupg"} for p in parts) or
+            any(p.lower() in {".git", ".gitmodules", ".gitattributes", ".gitignore", ".ssh", ".gnupg"} for p in parts) or
             name in {"shadow", "shadow-", "gshadow", "gshadow-", "id_rsa", "id_ed25519"} or
             name.startswith(".env") or name.endswith((".key", ".pem", ".p12", ".pfx", ".env")))
+
+
+def screen(data):
+    text = data.decode("utf-8")
+    if "\x00" in text or re.search(
+            r"""(?im)PRIVATE KEY-----|(?:password|passwd|secret|token|api[_-]?key|private[_-]?key|authorization)["']?\s*[:=]|://[^\s/]+:[^\s/]+@|gh[pousr]_[a-z0-9]{30,}|github_pat_""",
+            text):
+        raise ValueError("Review sensitive or binary file on guest")
 
 
 class Limit(Exception):
@@ -29,7 +38,7 @@ def same(a, b):
             and a.st_size == b.st_size and a.st_mode == b.st_mode)
 
 
-def digest(parent, name, before):
+def digest(parent, name, before, content=None):
     fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
     with os.fdopen(fd, "rb", buffering=0) as stream:
         if not same(before, os.fstat(fd)):
@@ -42,12 +51,14 @@ def digest(parent, name, before):
                 return None
             remaining -= len(chunk)
             h.update(chunk)
+            if content is not None:
+                content.extend(chunk)
         if not same(before, os.fstat(fd)):
             return None
         return h.hexdigest()
 
 
-def scan(root, exact, safe_directory, safe_file):
+def scan(root, exact, safe_directory, safe_file, content=None):
     """Walk only root. Anchor each open to its checked parent descriptor."""
     rows = {}
     count = total = 0
@@ -90,7 +101,7 @@ def scan(root, exact, safe_directory, safe_file):
                 total += before.st_size
                 if before.st_size > MAX_FILE or total > MAX_TOTAL:
                     raise Limit
-                value = digest(parent, name, before)
+                value = digest(parent, name, before, content)
                 rows[path] = (["ok", stat.S_IMODE(before.st_mode), before.st_size, value]
                               if value else ["changed"])
             if not same(before, os.stat(name, dir_fd=parent, follow_symlinks=False)):
@@ -131,6 +142,12 @@ def scan(root, exact, safe_directory, safe_file):
             os.close(fd)
 
     try:
+        if content is not None:
+            path, = exact
+            if path == root:
+                raise ValueError
+            inspect(path)
+            return ["done", sorted(rows.items())]
         inspect(root)
         for path in sorted(exact):
             if path.startswith(root + "/"):

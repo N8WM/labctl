@@ -346,7 +346,8 @@ Do not copy the release manifest. Keep the file root-owned, preferably mode
 symlinks or writable by group or others. Use a regular file with one hard
 link at most 64 KiB in size.
 
-The current [health capture command](health.md#version-control-and-rollback)
+Use [`labctl capture`](capture.md) for the full selection.
+The [health capture command](health.md#version-control-and-rollback)
 only copies health scripts. It respects exclusions before guest contact.
 The [discovery component](#guest-file-discovery) uses additional file
 selections. They do not cause this command to fetch other files.

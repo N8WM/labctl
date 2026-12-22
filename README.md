@@ -45,6 +45,7 @@ Reboots require separate confirmation.
 | [Check maintenance readiness](docs/health.md#preflights) | `labctl preflight` |
 | Check pending reboots and packages | `labctl pending` |
 | Rejoin a maintenance session | `labctl attach` |
+| [Capture guest files](docs/capture.md) | `labctl capture --dry-run` |
 | [Scheduled health checks](docs/health.md#scheduled-checks) | `labctl monitor status` |
 | Review results | `labctl history` |
 

@@ -74,6 +74,12 @@ Discovery is neither an atomic snapshot nor authorization. A guest controls
 its own replies. Validate safety and identity again at capture or dispatch.
 Keep comparison, review and writes outside discovery.
 
+[Manual capture](../capture.md) calls `discovery.fetch` separately for changed
+candidates. It uses the same probe with a single exact path. The host checks
+the result against discovery before review. `mirror` owns private Git checks
+and atomic replacement for both capture commands. Keep routine drift checks
+read-only and independent of the mirror's working tree.
+
 ## Design proposals
 
 - [Guest workflows](guest-workflows.md) compares ways to organize guest scripts and report steps.

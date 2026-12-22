@@ -128,7 +128,8 @@ def status(guest, report=None):
         if report is not None:
             report(doc)
     if code == 20:
-        if guest is None or (MIRROR / guest.name / "health").is_file():
+        if guest is None or any((MIRROR / guest.name / path).is_file()
+                                for path in ("health", footprint.load().health[1:])):
             return "missing"
         return "basic"
     return {0:"ready", 21:"unsafe", 124:"timeout"}.get(code, "failed")

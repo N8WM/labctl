@@ -95,6 +95,10 @@ class Health(unittest.TestCase):
             subprocess.run(["git","-C",str(self.root),*args],check=True,capture_output=True)
         git("init")
         data=b"#!/bin/sh\nexit 0\n"
+        (self.root/"demo").mkdir()
+        (self.root/"demo/health").write_bytes(b"old")
+        git("add","demo/health")
+        git("-c","user.email=fixture@example.invalid","-c","user.name=fixture","commit","-m","legacy")
         store=health_mirror.store
         self.assertEqual(store(self.root,"demo",data),"captured")
         self.assertEqual(store(self.root,"demo",data),"unchanged")

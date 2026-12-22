@@ -139,7 +139,7 @@ root. Initialization preserves existing configuration and checks for
 conflicting units. It leaves existing timer enablement unchanged. It does
 not configure guest accounts, wrappers, sudo, SMTP, aliases or Git remotes.
 Keep site inventory and guest captures private. Initialize a separate Git
-repository under /etc/labctl if using health capture.
+repository for [guest capture](capture.md#set-up-the-mirror).
 
 Root dry runs stage, test and validate without activation. Tests run as an
 unprivileged account with networking isolated. Activation uses the maintenance
