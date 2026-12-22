@@ -1,13 +1,10 @@
 """Explicit pull only. Review and commit captured scripts separately."""
 import base64
 import hashlib
-import os
-import re
 import socket
 import subprocess
 import sys
-import tempfile
-from . import capture_policy, footprint, health, inventory, planner, recovery, transports
+from . import guest_discovery, capture_policy, footprint, health, mirror, inventory, planner, recovery, transports
 
 
 def capture(guest):
@@ -22,38 +19,29 @@ def capture(guest):
     source = base64.b64decode(payload, validate=True)
     if not 0 < len(source) <= 1048576 or hashlib.sha256(source).hexdigest().encode() != digest:
         raise ValueError("Incomplete capture")
-    text = source.decode("utf-8")
-    if not text.startswith("#!") or "\x00" in text or re.search(
-            r"(?im)PRIVATE KEY-----|^\s*(?:export\s+)?\w*(password|secret|token|api_key)\s*=", text):
+    guest_discovery.screen(source)
+    if not source.startswith(b"#!"):
         raise ValueError("Review script locally before capture")
     return source
 
 
 def store(root, name, data):
-    folder = root/name
-    path = folder/"health"
-    if root.is_symlink() or not ((root/".git").is_dir() or (root.name == "guests" and (root.parent/".git").is_dir())) or folder.is_symlink() or path.is_symlink():
-        raise ValueError("Unsafe archive")
+    mirror.repository(root)
+    flat = name + "/health"
+    nested = name + footprint.load().health
+    legacy = mirror.read(root, flat)
+    current = mirror.read(root, nested)
+    if legacy is not None and current is not None:
+        raise ValueError("Resolve duplicate health copies")
+    relative, old = (flat, legacy) if legacy is not None else (nested, current)
     if data is None:
-        if path.exists():
+        if old is not None:
             raise ValueError("Previously captured script missing")
         return "absent"
-    if path.is_file() and path.read_bytes() == data:
+    if old == data:
         return "unchanged"
-    status = subprocess.check_output(["git","-C",str(root),"status","--porcelain","--ignored",
-                                      "--untracked-files=all","--",name+"/health"], timeout=10)
-    if status:
-        raise ValueError("Local edits")
-    folder.mkdir(mode=0o700, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=folder, delete=False) as f:
-        try:
-            f.write(data)
-            f.flush()
-            os.fsync(f.fileno())
-            os.replace(f.name,path)
-        finally:
-            if os.path.exists(f.name):
-                os.unlink(f.name)
+    guest_discovery.screen(data)
+    mirror.apply(root, [mirror.Change(relative, old, data)])
     return "captured"
 
 

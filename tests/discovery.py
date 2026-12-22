@@ -1,5 +1,6 @@
 """Run discovery on synthetic trees with no live transports or maintenance."""
 from dataclasses import replace
+import io
 import json
 import os
 from pathlib import Path
@@ -12,10 +13,10 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from updater import capture_policy, discovery, footprint, guest_discovery as probe, inventory, trust
+from updater import capture, health, health_mirror, mirror, paths, capture_policy, discovery, footprint, guest_discovery as probe, inventory, trust
 
 
-class Discovery(unittest.TestCase):
+class Fixture(unittest.TestCase):
     def setUp(self):
         self.base = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
         self.layout = footprint.load()
@@ -62,6 +63,8 @@ class Discovery(unittest.TestCase):
         emit(payload[10:])
         return 0
 
+
+class Discovery(Fixture):
     def test_routes_and_scope(self):
         (self.tree/"cache").mkdir()
         (self.tree/"cache/job").write_text("helper")
@@ -173,6 +176,147 @@ class Discovery(unittest.TestCase):
                 b'{"exited":1,"exitcode":0,"out-truncated":true}') or 0
             self.assertEqual(discovery.discover(replace(self.guest, transport="qga"), self.policy).state,
                              "unavailable")
+
+
+class Capture(Fixture):
+    def setUp(self):
+        super().setUp()
+        self.archive = self.base/"private/guests"
+        self.archive.mkdir(parents=True)
+        self.git("init")
+        self.dest = self.archive/"web"/self.root
+        self.enterContext(patch.object(paths, "MIRROR", self.archive))
+        self.enterContext(patch.object(capture_policy, "load", return_value={"web":self.policy}))
+        self.stream = self.enterContext(patch.object(discovery.execution, "stream", side_effect=self.fixture))
+        self.output = self.enterContext(patch("sys.stdout", new=io.StringIO()))
+        self.enterContext(patch.object(self.output, "isatty", return_value=True))
+        self.enterContext(patch("sys.stdin.isatty", return_value=True))
+        self.enterContext(patch.dict(os.environ, TERM="dumb"))
+        self.confirm = self.enterContext(patch.object(capture.confirmation, "confirm", return_value=True))
+
+    def git(self, *args):
+        return mirror.git(self.archive, "-c", "user.email=fixture@example.invalid",
+                          "-c", "user.name=fixture", *args)
+
+    def commit(self):
+        self.git("add", ".")
+        self.git("commit", "-m", "fixture")
+
+    def pull(self, dry=False):
+        return capture.run([self.guest], [] if dry else ["web"], dry)
+
+    def test_review_and_missing(self):
+        (self.tree/"lib").mkdir()
+        (self.tree/"lib/helper").write_text("hello")
+        (self.base/"etc/labctl").mkdir(parents=True)
+        (self.base/"etc/labctl/workflow.toml").write_text("version = 1")
+        self.assertEqual(self.pull(True), 0)
+        self.confirm.assert_not_called()
+        self.assertFalse(self.dest.exists())
+        self.confirm.return_value = False
+        self.assertEqual(self.pull(), 0)
+        self.assertFalse(self.dest.exists())
+        self.confirm.return_value = True
+        self.assertEqual(self.pull(), 0)
+        self.assertNotIn("never-run", self.output.getvalue())
+        self.assertEqual((self.dest/"lib/helper").read_text(), "hello")
+        self.assertTrue((self.archive/"web/etc/labctl/workflow.toml").exists())
+        self.assertEqual(self.git("diff", "--cached"), b"")
+        self.commit()
+        self.stream.reset_mock()
+        self.assertEqual(self.pull(), 0)
+        self.assertEqual(self.stream.call_count, 1)
+        (self.tree/"lib/helper").unlink()
+        self.assertEqual(self.pull(), 1)
+        self.assertIn("missing on guest", self.output.getvalue())
+        self.assertTrue((self.dest/"lib/helper").exists())
+
+    def test_legacy(self):
+        old = self.archive/"web/health"
+        old.parent.mkdir()
+        old.write_bytes(self.update.read_bytes())
+        self.commit()
+        (self.tree/"health").write_bytes(old.read_bytes())
+        (self.tree/"health").chmod(0o755)
+        self.assertEqual(self.pull(), 1)
+        self.dest.mkdir(parents=True)
+        self.git("mv", "web/health", "web/"+self.root+"/health")
+        self.commit()
+        self.assertEqual(len(self.git("log", "--follow", "--oneline", "--",
+                                      "web/"+self.root+"/health").splitlines()), 2)
+        self.assertEqual(self.pull(), 0)
+        with patch.object(health, "MIRROR", self.archive), patch.object(health, "fetch", return_value=(20,b"")):
+            self.assertEqual(health.status(self.guest), "missing")
+        self.assertEqual(health_mirror.store(self.archive, "web", b"#!/bin/sh\n"), "captured")
+        self.assertFalse(old.exists())
+
+    def test_transfer_integrity(self):
+        report = discovery.discover(self.guest, self.policy)
+        entry, = [e for e in report.entries if e.candidate]
+        self.update.write_text("changed")
+        with self.assertRaises(ValueError):
+            discovery.fetch(self.guest, self.policy, entry)
+        self.stream.side_effect = lambda cmd, emit, timeout: emit(b'["short"') or 0
+        with self.assertRaises(ValueError):
+            discovery.fetch(self.guest, self.policy, entry)
+
+    def test_protected(self):
+        self.update.write_text('{"password": "sentinel-value"}')
+        self.assertEqual(self.pull(), 1)
+        self.assertNotIn("sentinel-value", self.output.getvalue())
+        self.assertFalse(self.dest.exists())
+        self.rows[0]["status"] = "stopped"
+        self.stream.reset_mock()
+        self.assertEqual(self.pull(), 0)
+        self.stream.assert_not_called()
+
+    def test_conflicts(self):
+        (self.archive/"web").symlink_to(self.base)
+        self.assertEqual(self.pull(), 1)
+        (self.archive/"web").unlink()
+        self.assertEqual(self.pull(), 0)
+        self.commit()
+        path = self.dest/"update"
+        self.update.write_text("different")
+        def edit(*args, **kwargs):
+            path.write_text("private")
+            return True
+        self.confirm.side_effect = edit
+        with self.assertRaises(ValueError):
+            self.pull()
+        self.assertEqual(self.pull(), 1)
+        self.assertEqual(path.read_text(), "private")
+
+    def test_parent_repository_and_same_size_edit(self):
+        (self.archive/".git").rename(self.archive.parent/".git")
+        self.assertEqual(self.pull(), 0)
+        self.commit()
+        self.update.write_text(self.update.read_text().replace("echo", "true"))
+        self.assertEqual(self.pull(True), 0)
+        self.assertIn("changed from line 2", self.output.getvalue())
+        self.assertEqual(self.git("status", "--porcelain"), b"")
+
+    def test_vm_routes(self):
+        self.rows[0]["type"] = "qemu"
+        for route in ("ssh", "qga"):
+            self.guest = replace(self.guest, transport=route, user="operator", address="192.0.2.1")
+            self.assertEqual(self.pull(True), 0)
+
+    def test_ignored(self):
+        (self.archive/".gitignore").write_text("web/\n")
+        self.assertEqual(self.pull(), 1)
+        self.assertFalse(self.dest.exists())
+
+    def test_interrupted(self):
+        self.assertEqual(self.pull(), 0)
+        self.commit()
+        original = self.update.read_bytes()
+        self.update.write_text("different")
+        with patch.object(mirror.os, "fsync", side_effect=OSError):
+            with self.assertRaises(OSError):
+                self.pull()
+        self.assertEqual((self.dest/"update").read_bytes(), original)
+        self.assertEqual(self.git("status", "--porcelain"), b"")
 
 
 if __name__ == "__main__":

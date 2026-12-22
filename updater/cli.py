@@ -112,6 +112,9 @@ labctl update selects the host and all eligible guests by default.""")
             cmd.add_argument("--json", action="store_true", help="emit machine-readable results")
         return cmd
 
+    pull = add("capture", "Review guest files for the private Git mirror",
+               targets="guest names (default: all guests)", machine=False)
+    pull.add_argument("--dry-run", action="store_true", help="review without writing")
     add("update", "Start or rejoin interactive maintenance", machine=False,
         targets="host, guests or one or more distinct guest names",
         note="With no target, update the host then eligible guests. Host runs refresh APT before confirmation. Reboots require separate approval.")
@@ -229,6 +232,9 @@ def execute(root, opt, managed):
                 history.display(single.LOG_DIR, opt.json, targets=opt.targets, priority=opt.priority)
             return 0
         guests = inventory.load(CONFIG)
+        if action == "capture":
+            from . import capture
+            return capture.run(guests, opt.targets, opt.dry_run)
         if action == "update":
             if managed:
                 from . import single
