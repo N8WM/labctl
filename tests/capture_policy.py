@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -38,10 +39,41 @@ class Rules(unittest.TestCase):
         rules = policy.resolve(data, self.names)
         self.assertTrue(rules["db"].candidate(path))
         self.assertFalse(rules["web"].candidate(path))
-        self.assertFalse(rules["web"].candidate(self.layout.workflow))
+        self.assertTrue(rules["web"].candidate(self.layout.workflow))
+        self.assertFalse(rules["db"].candidate(self.layout.workflow))
         self.assertTrue(rules["web"].candidate("/opt/app/job"))
         self.assertFalse(rules["db"].candidate("/opt/app/job"))
         self.assertEqual(len(rules["web"].exact), 4)
+
+    def test_layer_precedence(self):
+        data = tomllib.loads(footprint.MANIFEST.read_text())
+        data["capture"] = {"exclude":["*.bak", "workflow.toml"]}
+        layout = footprint.parse(data)
+        path = layout.code_root+"/lib/review.bak"
+        with patch.object(footprint, "load", return_value=layout):
+            def selected(site, guest):
+                rules = {"capture":site, "guests":{"web":{"capture":guest}}}
+                return policy.resolve(rules, self.names)["web"]
+            include = {"include":[path, layout.workflow]}
+            conflict = dict(include, exclude=["*.bak"])
+            self.assertFalse(selected({}, {}).candidate(path))
+            self.assertFalse(selected({"exclude":[]}, {}).candidate(layout.workflow))
+            self.assertTrue(selected(include, {}).candidate(path))
+            self.assertTrue(selected(include, {}).candidate(layout.workflow))
+            self.assertFalse(selected(include, {}).candidate(path+".bak"))
+            self.assertFalse(selected(conflict, {}).candidate(path))
+            self.assertTrue(selected(conflict, include).candidate(path))
+            self.assertFalse(selected(include, conflict).candidate(path))
+            with self.assertRaises(ValueError):
+                selected({"exclude":["**"]}, {"include":[layout.code_root+"/.env"]})
+
+    def test_shipped_exclusion_schema(self):
+        data = tomllib.loads(footprint.MANIFEST.read_text())
+        data.pop("capture", None)
+        self.assertEqual(footprint.parse(data).exclusions, frozenset())
+        for bad in ({"include":[]}, {"exclude":"*"}, {"exclude":["../bad"]}):
+            with self.assertRaises(ValueError):
+                footprint.parse(dict(data, capture=bad))
 
     def test_patterns(self):
         root = self.layout.code_root

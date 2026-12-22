@@ -20,3 +20,7 @@ probe = "lib/apt_probe.py"        # Python source. Never dispatched directly.
 [configuration]
 workflow = "/etc/labctl/workflow.toml"
 sudoers = "/etc/sudoers.d/labctl"
+
+# Convenience defaults only. Mandatory protections are independent of these rules.
+[capture]
+exclude = []
