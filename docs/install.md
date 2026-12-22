@@ -149,6 +149,12 @@ in per-commit directories under `/opt/labctl/releases/`. An atomic current link 
 Reinstalling identical files preserves the rollback target. Deployment leaves
 guest scripts, logs and site settings independent of release changes.
 
+The guest layout in `updater/footprint.toml` belongs to each release.
+Switching or rolling back releases switches the layout with the code.
+[Coordinate guest migrations](configuration.md#migrate-guest-scripts)
+when paths change. Uninstall removes the manifest with its verified
+release and leaves guest files and sudo grants untouched.
+
 ## GitHub CLI
 
 Published installs and self-updates use the system GitHub CLI when it

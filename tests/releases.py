@@ -504,6 +504,7 @@ class Packaging(unittest.TestCase):
                 path.mkdir()
                 path = path/"fixture"
             path.write_text("v1.2.3\n")
+        (self.repo/"updater/footprint.toml").write_bytes((ROOT/"updater/footprint.toml").read_bytes())
         for name in ("install.sh", "tests/run", "bootstrap.py", "bin/labctl", "bin/monitor"):
             path = self.repo/name
             path.touch()
@@ -522,6 +523,8 @@ class Packaging(unittest.TestCase):
         import tarfile
         self.export.export(self.out, "v1.2.3")
         with tarfile.open(self.out) as archive:
+            self.assertEqual(archive.extractfile("labctl-v1.2.3/updater/footprint.toml").read(),
+                             (ROOT/"updater/footprint.toml").read_bytes())
             self.assertIn("labctl-v1.2.3/LICENSE", archive.getnames())
             self.assertIn("labctl-v1.2.3/CONTRIBUTING.md", archive.getnames())
             self.assertEqual(archive.extractfile("labctl-v1.2.3/VERSION").read(), b"v1.2.3\n")

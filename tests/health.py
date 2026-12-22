@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT))
-from updater import health, health_mirror, inventory, recovery, transports, trust
+from updater import footprint, health, health_mirror, inventory, recovery, transports, trust
 
 
 class Health(unittest.TestCase):
@@ -35,7 +35,7 @@ class Health(unittest.TestCase):
             guest = inventory.Guest("demo", 901, route)
             for mode in ("capture", "check"):
                 args = health.command(guest, mode)
-                self.assertEqual(args[-3:], [mode, trust.HEALTH, "guest"])
+                self.assertEqual(args[-3:], [mode, footprint.load().health, "guest"])
                 self.assertNotIn(health.HOST_HEALTH, args)
 
     def test_no_legacy_fallback_during_cutover(self):

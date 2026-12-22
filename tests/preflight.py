@@ -16,7 +16,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from updater import checks, inventory, transports, planner, cli, jobs, host, trust
+from updater import footprint, checks, inventory, transports, planner, cli, jobs, host, trust
 
 LXC = inventory.Guest("example", 901, "lxc")
 SSH = replace(LXC, transport="ssh", address="192.0.2.8", user="tester")
@@ -30,8 +30,8 @@ def fixture(path, argv, owner=None):
     assert args[3] == trust.GUARD
     uid = os.getuid() if owner is None else owner
     args[3] = args[3].replace("owner = 0", f"owner = {uid}")
-    args[4] = args[4].replace(trust.BIN + "/", "./").replace(trust.LIB + "/", "./lib/")
-    if args[-1] == trust.UPDATER:
+    args[4] = args[4].replace(footprint.load().code_root + "/", "./")
+    if args[-1] == footprint.load().update:
         args[-1] = "./update"
     return subprocess.run(args, cwd=path, capture_output=True, timeout=5)
 
@@ -246,7 +246,7 @@ class Checks(unittest.TestCase):
             staged = root/"staged"
             staged.write_text("#!/bin/sh\necho new\n")
             staged.chmod(0o700)
-            argv = trust.guard(LXC, [trust.UPDATER])
+            argv = trust.guard(LXC, [footprint.load().update])
             self.assertEqual(fixture(path, argv).returncode, 41)
             staged.rename(root/"update")
             self.assertEqual(fixture(path, argv).stdout, b"new\n")
@@ -294,7 +294,7 @@ class Checks(unittest.TestCase):
             with patch.object(jobs,"dispatch",return_value=0) as dispatch:
                 jobs.upgrade(guest, None, receipt="a"*64)
             argv = dispatch.call_args.args[1]
-            self.assertEqual(argv[5:], [trust.UPDATER, "--prepared", "a"*64])
+            self.assertEqual(argv[5:], [footprint.load().update, "--prepared", "a"*64])
             safe = [*argv[:5], "/bin/echo", "dispatched"]
             self.assertEqual(fixture(path, safe).stdout,b"dispatched\n")
             probe.chmod(0o666)

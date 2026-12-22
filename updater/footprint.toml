@@ -1,0 +1,22 @@
+# Shipped with Labctl on the host. All paths describe files inside a guest.
+schema = 1
+
+# The only recursively discoverable tree. Discovery does not grant execution.
+code_root = "/usr/local/libexec/labctl"
+
+# Known operations, relative to code_root. No arguments or shell expressions.
+[commands]
+update = "update"        # Required to update. Never run to discover capabilities.
+preflight = "preflight"  # Read-only. Optional unless pinned.
+health = "health"        # Independent service check and receipt.
+
+# Both files are required for fresh APT preparation only.
+[apt]
+prepare = "lib/guest_prepare.py"  # Executable handling prepare and consume.
+probe = "lib/apt_probe.py"        # Python source. Never dispatched directly.
+
+# Optional exact guest files outside code_root. No recursive configuration reads.
+# These names describe purpose. They do not enable a workflow or grant access.
+[configuration]
+workflow = "/etc/labctl/workflow.toml"
+sudoers = "/etc/sudoers.d/labctl"

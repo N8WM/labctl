@@ -66,7 +66,7 @@ For a non-root VM account, check that the required operations work via
 noninteractive sudo. Limit permissions to the reviewed commands.
 
 Install the guest scripts in `/usr/local/libexec/labctl/`. Start with
-`update` alone. No manifest or inventory switch is needed.
+`update` alone. No guest manifest or inventory switch is needed.
 
 | File | When Labctl uses it |
 | --- | --- |
@@ -74,6 +74,12 @@ Install the guest scripts in `/usr/local/libexec/labctl/`. Start with
 | [`preflight`](#standalone-preflight) | Optional read-only prerequisites for a guest update |
 | [`health`](health.md#guest-health) | Optional service checks, independent of maintenance |
 | `lib/` | Private helpers, including the two files for [fresh APT previews](#guest-apt-preparation) |
+
+The [shipped footprint](../updater/footprint.toml) defines these paths.
+Labctl reads it from the active host release. Leave it unchanged. No site
+file is needed to inherit the defaults. The workflow and sudoers paths in
+the manifest are reserved for file discovery. Listing them does not create,
+read or execute either file on a guest.
 
 Other commands such as `backup` run only when your own scripts call them.
 The operator owns these files and access rules. Host uninstall leaves them

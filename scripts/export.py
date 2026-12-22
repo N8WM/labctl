@@ -55,6 +55,8 @@ def export(dest, package=None):
                         or name.suffix in {".pem", ".key", ".log", ".bundle", ".tar", ".env"}):
                     raise SystemExit(f"Review unexpected entry {name}")
             if package:
+                if not tar.getmember(prefix + "updater/footprint.toml").isfile():
+                    raise SystemExit("Missing guest footprint")
                 for required in ("install.sh", "tests/run", "bin/labctl", "bin/monitor", "bootstrap.py"):
                     item = tar.getmember(prefix + required)
                     if not item.isfile() or not item.mode & 0o111:

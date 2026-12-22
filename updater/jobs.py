@@ -2,8 +2,7 @@
 from pathlib import Path
 import re
 
-from . import checks, execution, planner, qga, transports, trust
-from .trust import UPDATER
+from . import checks, execution, footprint, planner, qga, transports, trust
 
 LOCK = Path("/run/home-server-update.lock")
 HOST = Path(__file__).resolve().with_name("host.sh")
@@ -11,9 +10,11 @@ ANSI = re.compile(rb'\x1b\[[0-9;?]*[ -/]*[@-~]')
 MISSING = re.compile(rb"No .+ Installation Found!")
 
 
-def update_argv(guest, executable=UPDATER):
+def update_argv(guest, executable=None):
     if guest is None:
         return ["/bin/bash", str(HOST)]
+    if executable is None:
+        executable = footprint.load().update
     if guest.transport == "lxc":
         return [executable]
     if guest.transport == "ssh":
