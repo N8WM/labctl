@@ -5,6 +5,8 @@ from pathlib import Path, PurePosixPath
 import re
 import tomllib
 
+from .capture_patterns import pattern
+
 MANIFEST = Path(__file__).with_name("footprint.toml")
 
 
@@ -18,6 +20,7 @@ class Footprint:
     probe: str
     workflow: str
     sudoers: str
+    exclusions: frozenset[tuple[str, ...]] = frozenset()
 
     def command(self, name):
         """Inventory keys for known commands are roles, other keys are basenames."""
@@ -42,6 +45,12 @@ def _path(value, *, absolute=False):
 
 
 def parse(data):
+    data = data.copy()
+    capture = data.pop("capture", {"exclude": []})
+    _keys(capture, "capture", "exclude")
+    if type(capture["exclude"]) is not list:
+        raise ValueError("expected an array of default exclusions")
+    exclusions = frozenset(map(pattern, capture["exclude"]))
     _keys(data, "manifest", "schema", "code_root", "commands", "apt", "configuration")
     if type(data["schema"]) is not int or data["schema"] != 1:
         raise ValueError("unsupported schema")
@@ -61,7 +70,7 @@ def parse(data):
     files = set(paths.values())
     if len(files) != len(paths) or any(files.intersection(p.parents) for p in files):
         raise ValueError("duplicate or overlapping file paths")
-    return Footprint(str(root), **{key: str(path) for key, path in paths.items()})
+    return Footprint(str(root), exclusions=exclusions, **{key: str(path) for key, path in paths.items()})
 
 
 @cache

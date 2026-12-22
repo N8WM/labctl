@@ -44,7 +44,11 @@ Keep runtime state and operator policy outside the release manifest.
 [Site rules](../configuration.md#site-capture-rules) are separate from the
 release layout. Load `capture_policy` once with the full inventory before
 selecting content. Use `Selection.candidate` as a filter before requesting
-bytes. A candidate still needs file safety checks, bounded reads, secret
+bytes. Keep guest, site and release rules separate. Evaluate in that order
+with exclusions first at each level. Keep the union of exact paths for
+discovery, including exceptions below otherwise excluded directories.
+Do not prune such paths based only on a parent match.
+A candidate still needs file safety checks, bounded reads, secret
 screening and review. Only the code root can be traversed recursively.
 Inspect exact paths individually. Never apply content exclusions to the
 integrity file set or use them to authorize guest commands.

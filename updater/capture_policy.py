@@ -1,6 +1,5 @@
 """Host-only content selection. Never use this filter to authorize reads or execution."""
 from dataclasses import dataclass
-from fnmatch import fnmatchcase
 import os
 from pathlib import PurePosixPath
 import re
@@ -8,45 +7,10 @@ import stat
 import tomllib
 
 from . import footprint, paths
+from .capture_patterns import matches, parts_of, pattern
 
 LIMIT = 65536
 ROOT_UID = 0
-
-
-def _parts(value):
-    if not isinstance(value, str) or not value.startswith("/") or len(value) > 4095:
-        raise ValueError("expected an absolute guest path")
-    parts = value[1:].split("/")
-    if any(p in ("", ".", "..") or len(p) > 255 for p in parts):
-        raise ValueError("invalid path component")
-    return parts
-
-
-def _pattern(value):
-    if not isinstance(value, str) or not value or value.startswith("!"):
-        raise ValueError("expected an exclusion pattern")
-    if value.endswith("/"):
-        value += "**/*"
-    if not value.startswith("/"):
-        value = "/**/" + value
-    parts = _parts(value)
-    if any(not re.fullmatch(r"[A-Za-z0-9_.@+*?~-]+", p) or ("**" in p and p != "**")
-           for p in parts):
-        raise ValueError("invalid exclusion pattern")
-    return tuple(parts)
-
-
-def _matches(pattern, parts):
-    # Track reachable component offsets. Avoid recursive backtracking for **.
-    offsets = {0}
-    for token in pattern:
-        if token == "**":
-            offsets = range(min(offsets), len(parts) + 1)
-        else:
-            offsets = {i + 1 for i in offsets if i < len(parts) and fnmatchcase(parts[i], token)}
-        if not offsets:
-            return False
-    return len(parts) in offsets
 
 
 def _protected(parts):
@@ -59,17 +23,28 @@ def _protected(parts):
 
 
 @dataclass(frozen=True)
+class Rules:
+    include: frozenset[str]
+    exclusions: frozenset[tuple[str, ...]]
+
+
+@dataclass(frozen=True)
 class Selection:
     code_root: str
     exact: frozenset[str]
-    exclusions: frozenset[tuple[str, ...]]
+    layers: tuple[Rules, ...]
 
     def candidate(self, path):
         """Exclude before requesting contents. A match alone never authorizes a copy."""
-        parts = _parts(path)
-        return ((path.startswith(self.code_root + "/") or path in self.exact)
-                and not _protected(parts)
-                and not any(_matches(rule, parts) for rule in self.exclusions))
+        parts = parts_of(path)
+        if _protected(parts):
+            return False
+        for layer in self.layers:
+            if any(matches(rule, parts) for rule in layer.exclusions):
+                return False
+            if path in layer.include:
+                return True
+        return path.startswith(self.code_root + "/")
 
 
 def _rules(table):
@@ -79,10 +54,10 @@ def _rules(table):
     if type(include) is not list or type(exclude) is not list:
         raise ValueError("include and exclude must be arrays")
     for path in include:
-        parts = _parts(path)
+        parts = parts_of(path)
         if _protected(parts) or any(not re.fullmatch(r"[A-Za-z0-9_.@+~-]+", p) for p in parts):
             raise ValueError("protected or invalid include path")
-    return frozenset(include), frozenset(map(_pattern, exclude))
+    return Rules(frozenset(include), frozenset(map(pattern, exclude)))
 
 
 def resolve(data, names):
@@ -94,21 +69,21 @@ def resolve(data, names):
     overrides = data.get("guests", {})
     if type(overrides) is not dict or overrides.keys() - names:
         raise ValueError("unknown guest or invalid guests table")
-    defaults, excluded = _rules(data.get("capture", {}))
-    defaults = defaults | {layout.workflow, layout.sudoers}
+    shipped = Rules(frozenset((layout.workflow, layout.sudoers)), layout.exclusions)
+    site = _rules(data.get("capture", {}))
     result = {}
     for name in names:
         guest = overrides.get(name, {})
         if type(guest) is not dict or guest.keys() - {"capture"}:
             raise ValueError("expected only capture in guest rules")
-        extra, omit = _rules(guest.get("capture", {}))
-        exact = defaults | extra
+        layers = (_rules(guest.get("capture", {})), site, shipped)
+        exact = frozenset().union(*(layer.include for layer in layers))
         files = {PurePosixPath(p) for p in exact}
         files.update(PurePosixPath(p) for p in (layout.update, layout.preflight, layout.health,
                                                 layout.prepare, layout.probe))
         if any(files.intersection(p.parents) for p in files):
             raise ValueError("conflicting file and directory selections")
-        result[name] = Selection(layout.code_root, exact, excluded | omit)
+        result[name] = Selection(layout.code_root, exact, layers)
     return result
 
 

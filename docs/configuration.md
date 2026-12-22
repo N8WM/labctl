@@ -374,8 +374,21 @@ exclude = ["*.local"]
 The web guest inherits the worker file and both site exclusions. It adds
 the nginx file and its own exclusion. Other guests get only the site
 changes. Duplicate entries count once. Omitted or empty arrays keep all
-inherited settings. Exclusions always win, even over a guest-specific
-include. To undo a rule, remove it where it was declared.
+inherited settings. To undo a rule, remove it where it was declared.
+
+**The first matching level decides.** Check guest rules first, then site
+rules, then release defaults. Within one level an exclusion beats an exact
+include. Mandatory protections always apply.
+
+For example, the site above excludes `*.bak`. To capture one exception
+on `web`, add its exact path to the guest's `include` list. Other backup
+files remain excluded. If `web` also excludes `*.bak`, its own exclusion
+wins. The same rule lets a site include override a release convenience
+exclusion. Omitting a pattern never cancels an inherited exclusion.
+
+Keep secrets outside capture locations. A site exclusion is a preference
+that a guest-specific rule in this same host file can override. Guests
+cannot set those rules themselves.
 
 - **include** accepts exact absolute guest file paths. Use letters, digits,
   underscores, dots, plus signs, hyphens, `@` and `~` in path components.
