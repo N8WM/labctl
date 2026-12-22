@@ -16,7 +16,7 @@ printf '%s\n' 'from pathlib import Path' 'SITE = Path(__file__).resolve().parent
 chgrp -R nogroup "$work"
 chmod -R g+rX "$work"
 cd "$work"
-for suite in tests/footprint.py tests/capture_policy.py tests/planning.py tests/dashboard.py tests/cli_output.py tests/preflight.py tests/execution.py tests/adapters.py tests/single.py tests/packages.py tests/pending.py tests/kernel.py tests/lifecycle.py tests/retention.py tests/sessions.py tests/apt_preview.py tests/apt_solver.py tests/preparation.py tests/batch.py tests/reboot_review.py tests/reboots.py tests/postboot.py tests/reconcile.py tests/health.py tests/install.py tests/uninstall.py tests/monitor.py tests/releases.py tests/notices.py tests/host_commands.py; do
+for suite in tests/footprint.py tests/capture_policy.py tests/discovery.py tests/planning.py tests/dashboard.py tests/cli_output.py tests/preflight.py tests/execution.py tests/adapters.py tests/single.py tests/packages.py tests/pending.py tests/kernel.py tests/lifecycle.py tests/retention.py tests/sessions.py tests/apt_preview.py tests/apt_solver.py tests/preparation.py tests/batch.py tests/reboot_review.py tests/reboots.py tests/postboot.py tests/reconcile.py tests/health.py tests/install.py tests/uninstall.py tests/monitor.py tests/releases.py tests/notices.py tests/host_commands.py; do
   unshare --net -- /usr/bin/setpriv --reuid=nobody --regid=nogroup --clear-groups --no-new-privs \
   /usr/bin/env -i HOME=/nonexistent PATH=/usr/bin:/bin LC_ALL=C.UTF-8 /usr/bin/python3 -IB "$suite"
 done

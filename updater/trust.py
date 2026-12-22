@@ -22,12 +22,19 @@ from pathlib import Path
 
 owner = 0
 
+def safe_directory(s):
+    return stat.S_ISDIR(s.st_mode) and s.st_uid == owner and not s.st_mode & 0o022
+
+def safe_file(s):
+    return (stat.S_ISREG(s.st_mode) and s.st_uid == owner
+            and not s.st_mode & 0o6022 and s.st_nlink == 1)
+
 def check_parents(path, seen):
     for parent in reversed(path.parents):
         if parent in seen:
             continue
         s = parent.lstat()
-        if not stat.S_ISDIR(s.st_mode) or s.st_uid != owner or s.st_mode & 0o022:
+        if not safe_directory(s):
             raise PermissionError
         seen[parent] = s
 """
@@ -53,8 +60,7 @@ try:
             if name == preflight and digest is None:
                 continue
             raise
-        if (not stat.S_ISREG(s.st_mode) or s.st_uid != owner or s.st_mode & 0o6022
-                or s.st_nlink != 1):
+        if not safe_file(s):
             reject(45)
         if not s.st_mode & 0o400 or (executable and not s.st_mode & 0o100):
             reject(41)
