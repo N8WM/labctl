@@ -1,21 +1,11 @@
 # Install Labctl
 
-Use this guide to install Labctl on the Proxmox host. For an existing
-installation, see [updates and rollback](updates.md).
-
-## Requirements
-
-Use a Proxmox VE host with systemd, Python 3.11 or newer with
-`tarfile.data_filter`, Git, OpenSSH client tools, Bash, tar, tmux,
-diffutils and util-linux. Tests use an isolated network namespace.
-For GitHub downloads you also need curl, CA certificates and outbound
-HTTPS. A missing or outdated GitHub CLI requires `sqv` or `gpgv` and
-`dpkg-deb` for [temporary verification](#github-cli).
+Install the latest stable release on the Proxmox host. For an existing
+installation, see [updates and rollback](updates.md) or [uninstall](#uninstall).
 
 ## Install with curl
 
-Run on the Proxmox host as root or with sudo access. The installer selects
-the latest stable release.
+Run as root or with sudo access on a host that meets the [requirements](#requirements).
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/N8WM/labctl/main/install.sh | bash
@@ -48,6 +38,15 @@ Remove `--dry-run` to install the selected version.
 Live setup reads confirmation from the controlling terminal. A missing
 terminal stops the install. When scripting a preview, enable `set -o pipefail`
 in the calling Bash shell so a failed initial download returns an error.
+
+## Requirements
+
+Use a Proxmox VE host with systemd, Python 3.11 or newer with
+`tarfile.data_filter`, Git, OpenSSH client tools, Bash, tar, tmux,
+diffutils and util-linux. Tests use an isolated network namespace.
+For GitHub downloads you also need curl, CA certificates and outbound
+HTTPS. A missing or outdated GitHub CLI requires `sqv` or `gpgv` and
+`dpkg-deb` for [temporary verification](#github-cli).
 
 ## Manual verification
 
@@ -238,7 +237,7 @@ stay in place.
 | Retained location, when present | Contents |
 | --- | --- |
 | `/etc/labctl` | Inventory, guest captures and local Git history |
-| `/etc/labctl/footprint.toml` | Optional [site capture rules](configuration.md#site-capture-rules) |
+| `/etc/labctl/footprint.toml` | Optional [site capture rules](capture.md#site-capture-rules) |
 | `/var/log/homelab-updater` | Maintenance logs and boot reports |
 | `/var/cache/labctl` | Release check cache |
 | `/usr/local/bin/health` | Pre-existing or edited host health script |

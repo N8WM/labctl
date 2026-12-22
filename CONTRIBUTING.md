@@ -32,6 +32,17 @@ machine. Avoid testing changes against live guests.
 - Keep changes to packaging and release verification consistent with the
   [maintainer guide](docs/development/releases.md).
 
+## Write operator guides
+
+Open each page or major section with what the task accomplishes and when
+to use it. Put working commands, a field reference or a complete example
+next. Say where to run commands and flag side effects before the reader
+acts. Put explanations and edge cases afterward.
+
+Keep one source for each procedure. Link to advanced steps where readers
+need them. Check examples against the CLI or configuration parser and
+verify links after moving sections.
+
 ## Review the installation footprint
 
 When scoping a change, identify what it creates, modifies or retires on

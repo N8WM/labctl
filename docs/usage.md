@@ -1,7 +1,7 @@
 # Run maintenance
 
-Use a root shell on the Proxmox host. For a new installation, first
-[configure the inventory and enroll a guest](configuration.md).
+Preview a maintenance run, then start it with one confirmation for the
+selected targets. Run as root on the Proxmox host after [guest setup](configuration.md).
 
 | Scope | Read-only preview | Interactive update |
 | --- | --- | --- |
@@ -15,7 +15,10 @@ Use a root shell on the Proxmox host. For a new installation, first
 to yes when all files are covered. Host and batch updates default to no. Reboots always require separate
 approval. Labctl does not back up application data for you.
 
-Use [`labctl capture`](capture.md) separately to review guest files for your private Git mirror.
+If disconnected, use `labctl status` and `labctl attach` to [rejoin the session](#single-guest-maintenance).
+See [package previews](#package-preview-before-confirmation), [guest batches](#guest-batches),
+[host maintenance](#host-maintenance) or [combined maintenance](#combined-maintenance)
+for what happens after you choose a scope.
 
 ## Before you start
 
@@ -57,12 +60,9 @@ Rejoin with `labctl attach` to see the result.
 
 ## Single-guest maintenance
 
-On Proxmox, preview `labctl plan web` and review the guest
-script and maintenance window. To actually upgrade that guest, use
-`labctl update web` from an interactive terminal and confirm the displayed guest. Guest runs have no unattended confirmation or JSON mode.
-From a normal SSH terminal, labctl update starts or rejoins one dedicated Labctl
-tmux session. Repeating labctl update with another valid guest rejoins the open run.
-It cannot queue another guest. Verify the displayed target before confirming.
+Run `labctl update web` in an interactive terminal. Verify the target before
+confirming. From SSH, Labctl starts or rejoins a dedicated tmux session.
+Repeating the command with another guest cannot queue a second run.
 Inside an existing tmux session, Labctl runs directly there when no managed session exists.
 Use your own tmux controls in that case.
 
@@ -124,7 +124,7 @@ The default for existing wrappers is a cached estimate. An unavailable estimate
 is explicitly marked and the ordinary guest refresh still runs after confirmation.
 No package count can suppress backups, Docker pulls or service checks.
 
-Guests explicitly enrolled for [fresh preparation](configuration.md#guest-apt-preparation) instead
+Guests explicitly enrolled for [fresh preparation](guest-apt.md) instead
 refresh indexes and simulate before the prompt. Cancellation leaves the refreshed
 indexes in place. A failed preparation blocks dispatch. A stale confirmation
 requires a new run. Never send preparation flags to an unreviewed wrapper.

@@ -1,14 +1,18 @@
 # Check service health
 
-Run a single check on demand from the Proxmox host. Manual checks do not
-send mail. To investigate startup or post-update failures, see
-[reboot recovery](recovery.md) or [post-update health](#post-update-health).
+Check whether guests respond and their services are ready. Manual checks
+run once and send no mail. Use [preflight](#preflights) for update readiness.
 
-```sh
-labctl health
-labctl health web -v
-labctl health web --json
-```
+| Task | Command on the Proxmox host |
+| --- | --- |
+| Check the host and guests | `labctl health` |
+| [Inspect individual services](#reading-results) | `labctl health web -v` |
+| Read a [service receipt](#service-receipts) | `labctl health web --json` |
+| Inspect [scheduled checks](#scheduled-checks) | `labctl monitor status` |
+
+To test more than connectivity, [install a guest health script](#guest-health).
+For automatic checks, see [reboot recovery](recovery.md) and
+[post-update health](#post-update-health).
 
 ## Scheduled checks
 
@@ -125,24 +129,25 @@ guest must pass the planner's identity and availability checks before contact.
 
 ## Guest health
 
-Start with an inventory entry. The updater checks for /usr/local/libexec/labctl/health
-automatically. [Inventory review](configuration.md#review-guest-files)
-is optional. A recorded health digest is checked on the open file before
-execution. Strict mode rejects an unreviewed health script. Health checks
-do not require a working updater. A missing reviewed or mirrored script
-fails the check, including scheduled checks. Otherwise an absent script
-reports connectivity only. A timeout,
-broken link, unsafe mode or nonzero exit always fails the service check.
-
-Create a short, read-only executable on the guest. For example, a guest
-serving a local web application might use the following script.
+Install a read-only executable at `/usr/local/libexec/labctl/health` inside
+the guest. Labctl discovers it automatically. For example, this check
+requires both nginx and a local endpoint to respond.
 
 ```sh
 #!/bin/sh
 set -eu
-systemctl is-active --quiet nginx
-curl -fsS --max-time 5 -o /dev/null http://127.0.0.1/health
+/usr/bin/systemctl is-active --quiet nginx
+/usr/bin/curl -fsS --max-time 5 -o /dev/null http://127.0.0.1/health
 ```
+
+Exit zero when ready and nonzero otherwise. To identify which service
+failed, [return a JSON receipt](#service-receipts).
+
+If the script is absent, Labctl checks connectivity alone unless the
+script was reviewed or mirrored. A missing reviewed or mirrored script
+fails even on scheduled checks. Labctl verifies any [recorded digest](configuration.md#review-guest-files)
+on the open file. Strict mode rejects unreviewed health scripts. A broken
+link, unsafe mode or timeout fails the check.
 
 Use root ownership and mode 0755. The file must be regular, at most 1 MiB,
 with one hard link, no symlink, set-ID or group/world write bits.
@@ -153,7 +158,7 @@ paths and no arguments. The working directory is /. Avoid relying on the
 script filename. Execution is as root inside LXC or as the configured account
 on SSH and guest-agent VMs. No new sudo permissions are granted.
 
-Exit zero when ready, nonzero otherwise. No restarts or repairs. Keep checks
+No restarts or repairs. Keep checks
 short. The guest timeout is 55 seconds with two seconds of termination
 grace. The host handles startup retries. If a health script delegates to a
 reviewed wrapper, recheck its digest and privileges after wrapper changes.
@@ -267,21 +272,11 @@ git -C /etc/labctl/guests diff -- web/usr/local/libexec/labctl/health
 ```
 
 The helper keeps using `web/health` if that flat copy still exists.
-An `excluded` result means [site capture rules](configuration.md#site-capture-rules)
+An `excluded` result means [site capture rules](capture.md#site-capture-rules)
 skipped that script. Its existing mirror and health checks are unaffected.
 
-Review new files directly because git diff omits untracked files. Keep
-credentials and configuration data outside the script. Capture checks the
-file type, permissions, transfer digest and simple secret patterns. Inspect
-the contents before committing. Capture skips stopped guests, preserves
-local edits and never removes missing files, stages, commits or pushes.
-The mirror can belong to the private site repository or its own Git repository.
-
-```sh
-git -C /etc/labctl/guests add -- web/usr/local/libexec/labctl/health
-git -C /etc/labctl/guests diff --cached -- web/usr/local/libexec/labctl/health
-git -C /etc/labctl/guests commit -m "Refresh web health check" -- web/usr/local/libexec/labctl/health
-```
+[Review the captured files](capture.md#verify-or-undo) before committing.
+Inspect new files separately because `git diff` omits untracked files.
 
 Before changing a deployed check, preserve its original content, ownership
 and permissions. Verify the installed digest before rollback to avoid
