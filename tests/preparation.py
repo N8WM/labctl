@@ -38,7 +38,7 @@ class Receipts(unittest.TestCase):
         self.simulate = stack.enter_context(patch.object(helper,"simulate",return_value=ZERO))
 
     def test_round_trip_through_real_host_and_guest_logic(self):
-        guest = inventory.Guest("demo", 991, "lxc", prepare_sha256=self.digest)
+        guest = inventory.Guest("demo", 991, "lxc", fresh_preview=True, files={"update": self.digest})
         calls = []
         def transport(argv, **kwargs):
             self.assertEqual(argv[-3:], [LAYOUT.prepare,"prepare",self.digest])
@@ -123,7 +123,7 @@ class BatchPreview(unittest.TestCase):
         stack.enter_context(patch.object(self.out,"isatty",return_value=True))
         self.answer = stack.enter_context(patch("builtins.input",return_value=""))
         self.guests = [inventory.Guest(f"demo{i}",900+i,"lxc",actions=["Refresh app"],
-                                      prepare_sha256="1"*64 if i==0 else "")
+                                      fresh_preview=i==0, files={"update":"1"*64} if i==0 else {})
                        for i in range(4)]
         node = planner.socket.gethostname().split(".")[0]
         rows = [dict(vmid=g.id,name=g.name,node=node,type="lxc",status="running") for g in self.guests]
@@ -240,7 +240,7 @@ class BatchPreview(unittest.TestCase):
         gate = threading.Barrier(2,timeout=5)
         def estimate(g,node,snapshot):
             gate.wait()
-            return ZERO, TOKEN if g.prepare_sha256 else None
+            return ZERO, TOKEN if g.fresh_preview else None
         def answer(prompt):
             with execution.exclusive(jobs.LOCK):
                 return "yes"
@@ -272,8 +272,8 @@ class Routing(unittest.TestCase):
         for route in ("lxc", "ssh", "qga"):
             for enrolled in (False, True):
                 guest = inventory.Guest("demo", 991, route, user="tester",
-                                        check_files={"update":"a"*64, "backup":"b"*64} if enrolled else {},
-                                        prepare_sha256="a"*64 if enrolled else "")
+                                        files={"update":"a"*64, "backup":"b"*64} if enrolled else {},
+                                        fresh_preview=enrolled)
                 expected = [LAYOUT.update]
                 if enrolled:
                     expected += [LAYOUT.code_root+"/backup", LAYOUT.prepare, LAYOUT.probe]
@@ -288,7 +288,7 @@ class Routing(unittest.TestCase):
     def test_prepare_is_a_different_executable(self):
         for route in ("lxc","ssh","qga"):
             guest=inventory.Guest("demo",991,route,user="account" if route!="lxc" else "",
-                                  address="192.0.2.1" if route=="ssh" else "",prepare_sha256="1"*64)
+                                  address="192.0.2.1" if route=="ssh" else "",fresh_preview=True, files={"update":"1"*64})
             reply=json.dumps(dict(estimate=ZERO,token=TOKEN))
             if route=="qga":
                 reply=json.dumps({"exited":1,"exitcode":0,"out-data":reply})
@@ -312,7 +312,7 @@ class Routing(unittest.TestCase):
                     self.assertEqual(subprocess.check_output([*pipe, "/bin/cat"]), (TOKEN+"\n").encode())
 
     def test_reject_invalid_or_missing_proof(self):
-        guest=inventory.Guest("demo",991,"lxc",prepare_sha256="a"*64)
+        guest=inventory.Guest("demo",991,"lxc",fresh_preview=True)
         with patch.object(jobs,"dispatch") as call:
             for receipt in (None,"", "abc", "0"*65):
                 with self.assertRaises(ValueError):
@@ -322,6 +322,24 @@ class Routing(unittest.TestCase):
             with self.assertRaises(ValueError):
                 preparation.fresh(guest)
             run.assert_called_once()
+
+    def test_dispatch_into_refresh_snippet(self):
+        snippet = (ROOT/"updater/guest/refresh.sh").read_text().replace(LAYOUT.prepare,"check_receipt")
+        src = 'set -eu\ncheck_receipt() { test "$1" = consume && test "$2" = "$EXPECTED"; }\n' + snippet
+        for route in ("lxc", "ssh", "qga"):
+            guest = inventory.Guest("demo",991,route,user="operator",fresh_preview=True,files={"update":"b"*64})
+            with patch.object(jobs, "dispatch", return_value=0) as dispatch:
+                jobs.upgrade(guest, None, receipt=TOKEN)
+            argv = dispatch.call_args.args[1]
+            wrapper = ["/bin/bash","-c",src,"update"]
+            if route == "lxc":
+                command = wrapper + argv[-2:]
+            else:
+                pos = argv.index("prepared")
+                command = argv[pos-3:pos+2] + wrapper + [argv[-1]]
+            result = subprocess.run(command, stdin=subprocess.DEVNULL, env={"EXPECTED":TOKEN},
+                                    capture_output=True, timeout=5)
+            self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_wrapper_refresh_step(self):
         # Exercise only the development snippet with stub commands.

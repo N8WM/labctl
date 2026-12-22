@@ -16,7 +16,7 @@ from updater import capture_policy as policy, checks, footprint, health, health_
 class Rules(unittest.TestCase):
     def setUp(self):
         self.layout = footprint.load()
-        self.web = inventory.Guest("web", 901, "lxc", check_files={"update": "a"*64})
+        self.web = inventory.Guest("web", 901, "lxc", files={"update": "a"*64})
         self.names = ["web", "db"]
 
     def test_inherit_and_restore(self):
@@ -31,6 +31,14 @@ class Rules(unittest.TestCase):
             self.assertFalse(changed["web"].candidate(self.layout.workflow))
         self.assertEqual(policy.resolve(empty, self.names), base)
 
+    def test_privileged_configuration_opt_in(self):
+        path = self.layout.sudoers
+        self.assertNotIn(path, policy.resolve({}, self.names)["web"].exact)
+        data = {"capture":{"include":[path]}, "guests":{"web":{"capture":{"exclude":[path]}}}}
+        rules = policy.resolve(data, self.names)
+        self.assertIn(path, rules["db"].exact)
+        self.assertNotIn(path, rules["web"].exact)
+
     def test_conflict_and_scope(self):
         path = "/etc/app/service.conf"
         data = {"capture":{"include":[path, path], "exclude":["**/workflow.toml"]},
@@ -43,7 +51,7 @@ class Rules(unittest.TestCase):
         self.assertFalse(rules["db"].candidate(self.layout.workflow))
         self.assertTrue(rules["web"].candidate("/opt/app/job"))
         self.assertFalse(rules["db"].candidate("/opt/app/job"))
-        self.assertEqual(len(rules["web"].exact), 4)
+        self.assertEqual(len(rules["web"].exact), 2)
 
     def test_layer_precedence(self):
         data = tomllib.loads(footprint.MANIFEST.read_text())

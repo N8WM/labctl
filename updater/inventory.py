@@ -5,7 +5,8 @@ from ipaddress import IPv4Address
 import re
 import tomllib
 
-from . import footprint
+from . import footprint, guest_discovery
+from .capture_patterns import parts_of
 
 
 @dataclass(frozen=True)
@@ -17,19 +18,26 @@ class Guest:
     address: str = ""
     enabled: bool = True
     impact: str = ""
-    check_files: dict[str, str] = field(default_factory=dict)
+    files: dict[str, str] = field(default_factory=dict)
     actions: list[str] = field(default_factory=list)
-    prepare_sha256: str = ""
+    fresh_preview: bool = False
     reboot_after: list[str] = field(default_factory=list)
     reboot: str = ""
-    reviewed_files: dict[str, str] | None = None
+    integrity: str = "warn"
+    # Preserve the executable requirement for commands declared in v1.1.
+    legacy_commands: tuple = field(default=(), repr=False)
 
     def pins(self):
+        prefix = footprint.load().code_root + "/"
+        return {prefix + name: digest for name, digest in self.files.items()}
+
+    def expected(self, path):
+        return self.files.get(path.removeprefix(footprint.load().code_root + "/"))
+
+    def commands(self):
         layout = footprint.load()
-        pins = {layout.command(k): v for k, v in self.check_files.items()}
-        if self.prepare_sha256:
-            pins[layout.update] = self.prepare_sha256
-        return pins
+        return {layout.update, layout.health, layout.preflight, layout.prepare,
+                *self.legacy_commands}
 
     def profile(self):
         return dict(id=self.id, parallel=self.reboot=="parallel")
@@ -52,27 +60,19 @@ def validate(guests):
             raise ValueError(f"Duplicate or reserved name {g.name}")
         if type(g.id) is not int or not 100 <= g.id <= 999999999 or g.id in ids:
             raise ValueError(f"{g.name}: duplicate or invalid ID")
-        if not isinstance(g.check_files, dict) or (g.check_files and "update" not in g.check_files):
-            raise ValueError(f"{g.name}: check_files requires an update digest")
-        for filename, digest in g.check_files.items():
-            if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", filename) or not (
-                    isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest)):
-                raise ValueError(f"{g.name}: invalid check file or SHA-256")
-        if not isinstance(g.prepare_sha256, str) or (g.prepare_sha256 and (
-                not re.fullmatch("[0-9a-f]{64}", g.prepare_sha256)
-                or g.check_files.get("update", g.prepare_sha256) != g.prepare_sha256)):
-            raise ValueError(f"{g.name}: invalid or conflicting preparation wrapper digest")
-        if g.reviewed_files is not None:
-            if not isinstance(g.reviewed_files, dict):
-                raise ValueError(f"{g.name}: expected a reviewed_files table")
-            root = footprint.load().code_root
-            pins = g.pins()
-            for path, digest in g.reviewed_files.items():
-                if (not isinstance(path, str) or not path.isprintable()
-                        or any(part in ("", ".", "..") for part in path.split("/"))
-                        or root + "/" + path in pins or not isinstance(digest, str)
-                        or not re.fullmatch("[0-9a-f]{64}", digest)):
-                    raise ValueError(f"{g.name}: invalid or duplicate reviewed file")
+        if type(g.fresh_preview) is not bool or g.integrity not in ("warn", "strict"):
+            raise ValueError(f"{g.name}: expected fresh_preview boolean and integrity warn or strict")
+        if not isinstance(g.files, dict) or len(g.files) > guest_discovery.MAX_ENTRIES:
+            raise ValueError(f"{g.name}: invalid files table")
+        for name, digest in g.files.items():
+            path = footprint.load().code_root + "/" + name
+            parts = parts_of(path)
+            if (not path.isprintable() or any(guest_discovery.protected(parts[:i])
+                    for i in range(1, len(parts)+1)) or not isinstance(digest, str)
+                    or not re.fullmatch("[0-9a-f]{64}", digest)):
+                raise ValueError(f"{g.name}: invalid reviewed path or SHA-256")
+        if g.fresh_preview and not g.expected(footprint.load().update):
+            raise ValueError(f"{g.name}: fresh_preview requires the reviewed update digest")
         if not valid_actions(g.actions):
             raise ValueError(f"{g.name}: expected short printable action labels")
         names.add(g.name)
@@ -107,12 +107,43 @@ def validate(guests):
     return guests
 
 
+def from_row(row):
+    """Translate previous inventories in memory without rewriting the site."""
+    if not isinstance(row, dict) or "legacy_commands" in row:
+        raise ValueError("Invalid guest entry")
+    if not row.keys() & {"check_files", "prepare_sha256", "reviewed_files"}:
+        return Guest(**row)
+    if row.keys() & {"files", "fresh_preview", "integrity"}:
+        raise ValueError("Use either the old inventory fields or files, fresh_preview and integrity")
+    row = row.copy()
+    checked = row.pop("check_files", {})
+    fresh = row.pop("prepare_sha256", "")
+    reviewed = row.pop("reviewed_files", None)
+    if (not isinstance(checked, dict) or (checked and "update" not in checked)
+            or not isinstance(fresh, str) or (fresh and checked.get("update", fresh) != fresh)
+            or (reviewed is not None and not isinstance(reviewed, dict))):
+        raise ValueError("Invalid or conflicting legacy file settings")
+    layout = footprint.load()
+    files = {}
+    for name, digest in checked.items():
+        if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", name):
+            raise ValueError("Invalid legacy command")
+        files[layout.command(name).removeprefix(layout.code_root + "/")] = digest
+    if fresh:
+        files[layout.update.removeprefix(layout.code_root + "/")] = fresh
+    if files.keys() & (reviewed or {}).keys():
+        raise ValueError("Duplicate legacy file")
+    return Guest(**row, files={**files, **(reviewed or {})}, fresh_preview=bool(fresh),
+                 integrity="strict" if reviewed is not None else "warn",
+                 legacy_commands=tuple(layout.command(k) for k in checked))
+
+
 def load(path):
     footprint.load()  # Validate before planning or contacting any guest.
     data = tomllib.loads(path.read_text())
     if set(data) != {"guest"} or not isinstance(data["guest"], list):
         raise ValueError("Expected [[guest]] entries")
     try:
-        return validate([Guest(**row) for row in data["guest"]])
+        return validate([from_row(row) for row in data["guest"]])
     except TypeError as error:
         raise ValueError(f"Invalid guest fields: {error}") from error

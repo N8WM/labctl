@@ -84,10 +84,10 @@ def prepare(expected):
         estimate = simulate()
         if config != fingerprint(CONFIG) or inputs != fingerprint(INPUTS):
             raise ValueError("Inputs changed during preparation")
-        token = secrets.token_hex(32)
+        result = dict(token=secrets.token_hex(32), estimate=estimate)
         with path.open("x") as f:
-            json.dump([hashlib.sha256(token.encode()).hexdigest(), config, inputs], f)
-        return dict(token=token, estimate=estimate)
+            json.dump([hashlib.sha256(result["token"].encode()).hexdigest(), config, inputs], f)
+        return result
 
 
 def consume(token):

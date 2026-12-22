@@ -39,7 +39,13 @@ def probe(guest, *, manual=False, snapshot=None):
 
 
 def guest_check(guest):
-    code = transports.run(guest, probe(guest, manual=True), 320)
+    snapshot = None
+    if guest.integrity == "strict":
+        from . import review
+        snapshot = review.inspect(guest).snapshot
+        if not snapshot:
+            return "failed", "guest file review required"
+    code = transports.run(guest, probe(guest, manual=True, snapshot=snapshot), 320)
     return guest_result(code)
 
 

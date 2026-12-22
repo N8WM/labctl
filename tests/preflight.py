@@ -134,7 +134,7 @@ class Checks(unittest.TestCase):
             hook = root/"preflight"
 
             def run(files, manual=True):
-                guest = replace(LXC, check_files=files)
+                guest = replace(LXC, files=files)
                 result = fixture(path, checks.probe(guest, manual=manual))
                 self.assertFalse((root/"updated").exists())
                 return result.returncode
@@ -262,7 +262,7 @@ class Checks(unittest.TestCase):
                 script.write_text("#!/bin/sh\necho dispatched\n")
                 script.chmod(0o700)
             digest = hashlib.sha256(wrapper.read_bytes()).hexdigest()
-            guest = replace(LXC, check_files={"update": digest, "backup": digest})
+            guest = replace(LXC, files={"update": digest, "backup": digest})
             self.assertEqual(fixture(path, checks.probe(guest)).returncode, 0)
             with patch.object(jobs, "dispatch", return_value=0) as dispatch:
                 jobs.upgrade(guest, None)
@@ -283,7 +283,7 @@ class Checks(unittest.TestCase):
             wrapper.write_text("approved")
             wrapper.chmod(0o700)
             digest = hashlib.sha256(wrapper.read_bytes()).hexdigest()
-            guest = replace(LXC, prepare_sha256=digest)
+            guest = replace(LXC, fresh_preview=True, files={"update": digest})
             lib = root/"lib"
             lib.mkdir()
             helper = lib/"guest_prepare.py"
@@ -317,7 +317,7 @@ class Checks(unittest.TestCase):
             self.assertFalse(result.stdout)
 
     def test_preflight_scope_and_independent_health(self):
-        reviewed = replace(QGA, name="box", id=902, check_files={"update": "a"*64})
+        reviewed = replace(QGA, name="box", id=902, files={"update": "a"*64})
         guests = [LXC, reviewed, replace(SSH, name="off", id=903, enabled=False)]
         rows = [dict(name=g.name, vmid=g.id, type="lxc" if g == LXC else "qemu",
                      status="running", node="local") for g in guests]
@@ -366,7 +366,7 @@ class Checks(unittest.TestCase):
         self.assertEqual((row["status"], row["detail"]), ("unknown", "offline"))
 
     def test_update_rechecks_after_successful_manual_probe(self):
-        guest = replace(SSH, check_files={"update": "b"*64})
+        guest = replace(SSH, files={"update": "b"*64})
         with patch.object(transports, "run", return_value=0) as direct, patch.object(
                 jobs, "dispatch", return_value=44) as dispatch:
             self.assertEqual(checks.guest_check(guest)[0], "passed")
@@ -377,10 +377,16 @@ class Checks(unittest.TestCase):
             self.assertEqual(dispatch.call_args.args[1], checks.probe(guest))
             self.assertIn(b"review required", b"".join(log))
 
+    def test_strict_review_precedes_manual_hook(self):
+        from updater import review
+        with patch.object(review, "inspect", return_value=review.Result(None, (), {})), \
+                patch.object(transports, "run", side_effect=AssertionError):
+            self.assertEqual(checks.guest_check(replace(LXC, integrity="strict"))[0], "failed")
+
     def test_invalid_review(self):
         for files in ({"backup":"0"*64},{"update":True},{"update":"0"*64,"../bad":"0"*64}):
             with self.assertRaises(ValueError):
-                inventory.validate([replace(LXC,check_files=files)])
+                inventory.validate([inventory.from_row(dict(name="example",id=901,transport="lxc",check_files=files))])
 
     def test_transports(self):
         for guest in (LXC, SSH, QGA):
@@ -447,7 +453,7 @@ class Checks(unittest.TestCase):
 
     @patch.object(transports,"run",return_value=0)
     def test_reviewed(self, run):
-        self.assertEqual(checks.guest_check(replace(LXC, check_files={"update":"0"*64}))[0],"passed")
+        self.assertEqual(checks.guest_check(replace(LXC, files={"update":"0"*64}))[0],"passed")
         run.assert_called_once()
 
 if __name__ == "__main__":

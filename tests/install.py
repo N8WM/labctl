@@ -52,6 +52,13 @@ class Activation(unittest.TestCase):
                 validate.assert_called_once_with(source)
                 self.assertEqual("3 tests passed" in out.getvalue(), verbose)
 
+    def test_incompatible_inventory(self):
+        import subprocess
+        with patch.object(i, "CONFIG",self.old), patch.object(Path, "is_file", return_value=True), \
+                patch.object(i, "read", side_effect=subprocess.CalledProcessError(2, "list")):
+            with self.assertRaisesRegex(SystemExit,"restore the saved compatible inventory"):
+                i.validate(self.old)
+
     def test_rollback_preview(self):
         (self.old/"VERSION").write_text("v1.2.3")
         (self.new/"VERSION").write_text("v1.2.2")

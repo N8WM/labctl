@@ -34,6 +34,13 @@ if sys.argv[1] == "capture":
     sys.exit(0)
 if sys.argv[1] != "check":
     sys.exit(21)
+if len(sys.argv) == 5:
+    import hashlib
+    with os.fdopen(fd, "rb", closefd=False) as stream:
+        actual = hashlib.sha256(stream.read(1048577)).hexdigest()
+    if actual != sys.argv[4] or os.fstat(fd).st_ctime_ns != s.st_ctime_ns:
+        sys.exit(21)
+    os.lseek(fd, 0, os.SEEK_SET)
 with subprocess.Popen(["/proc/self/fd/"+str(fd)], pass_fds=(fd,), cwd="/",
                       stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL) as child:
     data = child.stdout.read(3073)
@@ -52,6 +59,10 @@ sys.exit(0 if code == 0 else 1)
 def command(guest, mode):
     argv = ["/usr/bin/timeout", "-k", "2", "55", "/usr/bin/python3", "-ISB", "-c", SCRIPT, mode,
             HOST_HEALTH if guest is None else footprint.load().health, "host" if guest is None else "guest"]
+    if guest is not None and mode == "check":
+        expected = guest.expected(footprint.load().health)
+        if expected or guest.integrity == "strict":
+            argv.append(expected or "unreviewed")
     if guest is not None and guest.transport == "qga":
         argv = ["/usr/sbin/runuser", "-u", guest.user, "--", *argv]
     return argv
@@ -128,7 +139,7 @@ def status(guest, report=None):
         if report is not None:
             report(doc)
     if code == 20:
-        if guest is None or any((MIRROR / guest.name / path).is_file()
+        if guest is None or guest.expected(footprint.load().health) or any((MIRROR / guest.name / path).is_file()
                                 for path in ("health", footprint.load().health[1:])):
             return "missing"
         return "basic"

@@ -22,10 +22,9 @@ def inspect(guest):
     if report.state not in ("complete", "incomplete"):
         return Result(None, (("unverifiable", report.state),), {})
 
-    pins = guest.pins()
-    expected = {**pins, **{prefix + k: v for k, v in (guest.reviewed_files or {}).items()}}
+    expected = guest.pins()
     required = {layout.update, *expected}
-    helpers = {layout.prepare, layout.probe} if guest.prepare_sha256 else set()
+    helpers = {layout.prepare, layout.probe} if guest.fresh_preview else set()
     required.update(helpers)
     entries = {"/" + e.path: e for e in report.entries}
     findings, observed, rows = [], {}, []
@@ -45,12 +44,11 @@ def inspect(guest):
             blocked = True
             continue
         rows.append((entry.path, ("ok", entry.mode, entry.size, entry.sha256)))
-        if path not in pins:
-            observed[name] = entry.sha256
+        observed[name] = entry.sha256
         if path not in expected:
             findings.append(("untracked", name))
             # Fresh helpers execute before the prompt. Require review first.
-            blocked |= path in helpers or guest.reviewed_files is not None
+            blocked |= path in helpers or guest.integrity == "strict"
         elif expected[path] != entry.sha256:
             findings.append(("changed", name))
             blocked = True
@@ -91,8 +89,8 @@ def show(guests, name):
     if any(state in ("unverifiable", "missing") for state, _ in result.findings):
         return 1
     print(f"  {name}  {footprint.load().code_root}")
-    print("  Verify the guest files before editing inventory. Pins are omitted.")
-    print("[guest.reviewed_files]")
+    print("  Verify the guest files before editing inventory.")
+    print("[guest.files]")
     for path, digest in result.observed.items():
         print(f'{json.dumps(path, ensure_ascii=False)} = "{digest}"')
     return int(result.snapshot is None)

@@ -112,7 +112,7 @@ labctl update selects the host and all eligible guests by default.""")
             cmd.add_argument("--json", action="store_true", help="emit machine-readable results")
         return cmd
 
-    review = add("review", "Compare guest code and show unpinned digests", machine=False)
+    review = add("review", "Compare guest code and show proposed file digests", machine=False)
     review.add_argument("name", metavar="NAME")
     pull = add("capture", "Review guest files for the private Git mirror",
                targets="guest names (default: all guests)", machine=False)

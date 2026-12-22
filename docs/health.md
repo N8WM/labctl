@@ -126,9 +126,12 @@ guest must pass the planner's identity and availability checks before contact.
 ## Guest health
 
 Start with an inventory entry. The updater checks for /usr/local/libexec/labctl/health
-automatically. There is no health field or script hash to set on Proxmox.
-Without a script, Labctl can verify only connectivity. If a guest
-with a mirrored script loses it, the check reports it missing. A timeout,
+automatically. [Inventory review](configuration.md#review-guest-files)
+is optional. A recorded health digest is checked on the open file before
+execution. Strict mode rejects an unreviewed health script. Health checks
+do not require a working updater. A missing reviewed or mirrored script
+fails the check, including scheduled checks. Otherwise an absent script
+reports connectivity only. A timeout,
 broken link, unsafe mode or nonzero exit always fails the service check.
 
 Create a short, read-only executable on the guest. For example, a guest

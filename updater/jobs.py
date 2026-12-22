@@ -46,7 +46,7 @@ def upgrade(guest, emit, *, receipt=None, snapshot=None):
             tail = window.rsplit(b"\n", 1)[-1][-8192:]
 
     argv = update_argv(guest)
-    if guest and guest.prepare_sha256:
+    if guest and guest.fresh_preview:
         if not isinstance(receipt, str) or not re.fullmatch("[a-f0-9]{64}", receipt):
             raise ValueError("Missing preparation receipt")
         if guest.transport == "lxc":

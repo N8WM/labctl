@@ -113,7 +113,12 @@ def apply(root, changes):
             if read(root, item.path) != item.before:
                 raise ValueError("Mirror changed during review")
             clean(root, item.path, item.before)
-        for item, temp, path in staged:
-            if read(root, item.path) != item.before:
-                raise ValueError("Mirror changed during write")
-            os.replace(temp, path)
+        for done, (item, temp, path) in enumerate(staged):
+            try:
+                if read(root, item.path) != item.before:
+                    raise ValueError("Mirror changed during write")
+                os.replace(temp, path)
+            except (OSError, ValueError, KeyboardInterrupt) as exc:
+                raise ValueError(f"Capture interrupted at {item.path}. "
+                                 f"{done} of {len(staged)} replacements confirmed. "
+                                 "Check git status before retrying.") from exc

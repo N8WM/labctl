@@ -77,9 +77,8 @@ Install the guest scripts in `/usr/local/libexec/labctl/`. Start with
 
 The [shipped footprint](../updater/footprint.toml) defines these paths.
 Labctl reads it from the active host release. Leave it unchanged. No site
-file is needed to inherit the defaults. The workflow and sudoers paths in
-the manifest are reserved for file discovery. Listing them does not create,
-read or execute either file on a guest. See [site capture rules](#site-capture-rules)
+file is needed to inherit the defaults. Explicit capture also checks the optional workflow file.
+Sudoers capture requires an explicit include. Neither file is executed. See [site capture rules](#site-capture-rules)
 for optional host settings.
 
 Other commands such as `backup` run only when your own scripts call them.
@@ -119,7 +118,7 @@ if its absence must block an update.
 
 Before upgrading Labctl, inspect each guest with `namei -l /usr/local/libexec/labctl/update`.
 Repeat for installed `preflight` and `health` scripts, declared helpers in
-`check_files` and, on fresh-preview guests, for
+`files` and, on fresh-preview guests, for
 `guest_prepare.py` and `apt_probe.py` under `/usr/local/libexec/labctl/lib`.
 Use the guest's own root account as the owner, including inside containers.
 
@@ -168,7 +167,7 @@ stays in place. Guest files and sudo grants are operator-managed.
    helpers under `lib/` instead of `/usr/local/lib/homelab-updater/` and
    update the receipt consumer using [the enrollment steps](#enrollment-and-rollback).
 3. Check syntax, file permissions and dependencies. Prepare the new
-   inventory separately. Recompute `check_files` and `prepare_sha256`
+   inventory separately. Recompute the `[guest.files]` digests
    from reviewed final bytes. Update exact sudo grants for all new paths,
    arguments and the **new wrapper digest** in the prepare command.
    Validate with `visudo -c`. A broad password-required grant can make
@@ -215,25 +214,25 @@ See [maintenance](usage.md) for the full workflow.
 ## Describe planned work
 
 Optionally add `actions = ["APT upgrade and cleanup", "Refresh application"]`
-and `impact = "Dashboard"` to the guest entry before any check_files table.
+and `impact = "Dashboard"` to the guest entry before the `[guest.files]` table.
 These are descriptive labels only. Review them when changing the wrapper.
 Omit unknown actions. A newly enrolled guest still works without these labels.
 Never include shell commands, credentials or private configuration.
 
 ## Optional checks and fresh previews
 
-Use `[guest.check_files]` to require reviewed scripts. Set `update` to
-the lowercase SHA-256 of the installed updater. Add `preflight` or other
-command basenames with their own digests as needed. Compute the hashes
-inside the guest on the reviewed files under `/usr/local/libexec/labctl/`.
+A minimal guest needs no extra fields. Two independent settings in
+`[[guest]]` control maintenance. Put them before any nested tables.
 
-Missing or changed pinned files block preflight, fresh preparation and
-dispatch. Review the change before updating a digest. Removing the table
-removes these pins. An installed `preflight` still runs automatically.
+| Setting | Default | Alternative |
+| --- | --- | --- |
+| `integrity` | `"warn"` lists untracked files and defaults the prompt to no | `"strict"` blocks untracked code |
+| `fresh_preview` | `false` uses a cached estimate | `true` requires an [enrolled wrapper and helpers](#guest-apt-preparation) |
 
-Use `prepare_sha256` only after [enrolling a compatible wrapper](#guest-apt-preparation).
-If both digests are present, `prepare_sha256` must equal `check_files.update`.
-Place all guest-level settings before the `[guest.check_files]` table.
+Use one `[guest.files]` table for reviewed SHA-256 digests. A mismatch
+or missing reviewed file blocks updates in either mode. The table records
+evidence for the whole tree. It never limits discovery to named paths.
+Neither capture nor update writes this table.
 
 ## Review guest files
 
@@ -245,7 +244,7 @@ apply. Keep secrets, caches and unrelated files outside this directory.
 Configuration captures elsewhere are outside this comparison.
 
 Run `labctl review web` on the host. This read-only command lists findings
-and prints a proposed `[guest.reviewed_files]` table for unpinned files.
+and prints a proposed `[guest.files]` table for the entire code tree.
 It needs no Git repository. An offline or incomplete scan cannot produce
 a usable baseline.
 
@@ -257,33 +256,34 @@ a usable baseline.
 | Unverifiable | Check guest identity, access, ownership, permissions and discovery limits. |
 
 Changed, missing or unverifiable required files block the whole preview.
-Without a `reviewed_files` table, an ordinary guest can still run with
-untracked files after explicit confirmation. The prompt defaults to no.
-Adding the table, even an empty one, requires every discovered code file
-to be covered. An unexpected addition then blocks preparation.
+Strict mode also blocks new files until reviewed. Changing capture
+exclusions cannot silence a maintenance finding.
 
-**Migrating existing guests.** Guests using `prepare_sha256` must cover
-both `lib/guest_prepare.py` and `lib/apt_probe.py` before their next update.
-These helpers run before the confirmation prompt. Review each guest once
-before a combined run.
+### Enroll or migrate an inventory
 
-1. Save the current private inventory. Inspect the actual files on the
-   guest and compare against a trusted copy. Use `sha256sum` on the files
-   you reviewed. A compromised guest can misreport its contents.
-2. In `/etc/labctl/inventory.toml`, keep `check_files` and `prepare_sha256`
-   pins in place. Add or replace the proposed table at the end of the
-   corresponding `[[guest]]` entry, before the next guest. Keys are quoted
-   paths relative to `/usr/local/libexec/labctl`. Values are lowercase
-   SHA-256 digests. Never duplicate an existing pin in this table.
-3. Run `labctl review web` again and resolve remaining findings. A normal
-   confirmation only authorizes that run. No command writes this table.
+1. Save the inventory and follow the [guest migration](#migrate-guest-scripts)
+   steps. Compare actual guest contents against trusted copies. Run
+   `sha256sum` on the reviewed files. A compromised guest can misreport them.
+2. Use `labctl review web` to obtain the proposed table. Check every change,
+   then place the table after all settings for that guest, before the next
+   `[[guest]]`. Use quoted paths relative to `/usr/local/libexec/labctl`
+   and lowercase digests. Remove retired files only after confirming removal.
+3. Set `integrity = "strict"` for full coverage if desired. Enable
+   `fresh_preview = true` only after reviewing `update`,
+   `lib/guest_prepare.py` and `lib/apt_probe.py`. Helpers run before approval.
+4. Run `labctl review web` and `labctl preflight web` again. Confirm service
+   readiness with `labctl health web`.
 
-To retire a file, verify its removal and remove its inventory entry
-explicitly. Keep an empty table to retain strict coverage. To roll back,
-restore the matching guest files and saved inventory, then repeat review.
-Older releases without this field require the previous inventory.
-Uninstall retains inventory, including these digests. [Capturing files](capture.md)
-is independent and never approves changes.
+Existing `check_files` and `prepare_sha256` settings load without rewriting
+the inventory. When converting a guest, move all digests into `files`,
+use `update` for the wrapper digest and replace `prepare_sha256` with
+`fresh_preview = true`. For a previous `reviewed_files` table, also set
+`integrity = "strict"` to preserve its coverage. Replace all old settings
+for one guest together. Mixing formats within an entry is rejected.
+
+For rollback, restore matching scripts, grants and the saved compatible
+inventory before validating the previous release. Uninstall retains the
+inventory and private [captures](capture.md).
 
 ## Configure reboot order
 
@@ -293,7 +293,7 @@ Review storage and writer dependencies before enrolling any guest.
 
 Guests with reboot = "parallel" can run together, at most two.
 Use reboot = "serial" to run alone. Omit reboot to exclude the guest. For a real ordering constraint, add one optional
-line to the guest entry in /etc/labctl/inventory.toml before any check_files table.
+line to the guest entry in /etc/labctl/inventory.toml before the `[guest.files]` table.
 
 ```toml
 reboot_after = ["storage"]
@@ -318,9 +318,8 @@ Neither `labctl plan` nor `labctl plan web --packages` refreshes indexes or cons
 - Existing wrappers use an advisory cached simulation before the prompt and
   their normal strict refresh after confirmation. Missing cached estimates
   cannot silently turn into zero packages.
-- Fresh preparation is opt-in through `prepare_sha256` on the inventory entry.
-  Use the lowercase SHA-256 of a reviewed prepared wrapper. Keep it equal to
-  the wrapper digest in check_files if present. Never set it on an old wrapper.
+- Fresh preparation is opt-in through `fresh_preview`. Never enable it on
+  a wrapper without receipt support.
   The host checks eligibility under the maintenance lock and calls a dedicated
   helper with the expected digest. Only preparation refreshes the indexes.
   The host releases the lock while waiting for the operator. Preflight,
@@ -360,10 +359,13 @@ paths, symlinks and custom APT settings separately before enrollment.
    Confirm any necessary sudo permissions separately. Never grant generic
    shell or Python sudo access. The helper only accepts prepare with the
    approved digest or consume inside the privileged wrapper.
-3. Incorporate updater/guest/refresh.sh at the existing strict refresh step.
-   Preserve argument forwarding through re-exec and handle --prepared in
-   option parsing. Keep standalone operation
-   independent of the helper. Verify syntax, the wrapper digest and lock
+3. Incorporate [refresh.sh](../updater/guest/refresh.sh) at the existing
+   strict refresh step in your Bash wrapper. It accepts LXC argument pairs
+   and reads a single VM receipt from stdin with a five-second timeout.
+   If the wrapper already reads the receipt, keep forwarding the normalized
+   argument pair. Preserve stdin and arguments across re-exec. The snippet
+   ships with the release and requires no separate installer or version.
+   Direct calls without arguments still use the wrapper's own refresh. Verify syntax, the wrapper digest and lock
    behavior. Check service-specific validation and failure handling.
 4. Verify the installed contents before enrolling the reviewed digest.
    During an approved maintenance window, inspect the fresh preview and
@@ -388,6 +390,14 @@ Use sudo -n -l to check argument permissions. Never probe an unverified wrapper
 by invoking it with prepared arguments.
 
 ## Site capture rules
+
+Only guests using a non-root account for privileged work need sudo grants.
+Grant the exact commands required by the wrapper, even for APT-only updates.
+An LXC using `pct exec` already runs as guest root. Archiving the sudo rule
+is optional. To include it, add `include = ["/etc/sudoers.d/labctl"]` under
+the appropriate capture table only if the transport already has read access.
+Do not broaden access just to make a capture succeed.
+
 
 **Start with no file.** To change what can be copied to the private mirror,
 create `/etc/labctl/footprint.toml` on the Proxmox host. List only changes.
