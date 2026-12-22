@@ -79,7 +79,8 @@ The [shipped footprint](../updater/footprint.toml) defines these paths.
 Labctl reads it from the active host release. Leave it unchanged. No site
 file is needed to inherit the defaults. The workflow and sudoers paths in
 the manifest are reserved for file discovery. Listing them does not create,
-read or execute either file on a guest.
+read or execute either file on a guest. See [site capture rules](#site-capture-rules)
+for optional host settings.
 
 Other commands such as `backup` run only when your own scripts call them.
 The operator owns these files and access rules. Host uninstall leaves them
@@ -335,3 +336,63 @@ format before work and consumes the proof under the existing guest lock.
 No arguments still perform a strict refresh.
 Use sudo -n -l to check argument permissions. Never probe an unverified wrapper
 by invoking it with prepared arguments.
+
+## Site capture rules
+
+**Start with no file.** To change what can be copied to the private mirror,
+create `/etc/labctl/footprint.toml` on the Proxmox host. List only changes.
+Do not copy the release manifest. Keep the file root-owned, preferably mode
+0600, with root-owned parents. Neither the file nor its parents may be
+symlinks or writable by group or others. Use a regular file with one hard
+link at most 64 KiB in size.
+
+The current [health capture command](health.md#version-control-and-rollback)
+only copies health scripts. It respects exclusions before guest contact.
+Extra file selections are available to the policy resolver. They do not
+cause this command to fetch other files.
+
+To keep checking services on `web` while excluding its script from capture,
+use the following file. Replace `web` with a guest in inventory.
+
+```toml
+[guests.web.capture]
+exclude = ["/usr/local/libexec/labctl/health"]
+```
+
+To declare extra file selections, combine site and guest tables.
+
+```toml
+[capture]
+include = ["/etc/systemd/system/worker.service"]
+exclude = ["*.bak", "cache/"]
+
+[guests.web.capture]
+include = ["/etc/nginx/sites-available/web"]
+exclude = ["*.local"]
+```
+
+The web guest inherits the worker file and both site exclusions. It adds
+the nginx file and its own exclusion. Other guests get only the site
+changes. Duplicate entries count once. Omitted or empty arrays keep all
+inherited settings. Exclusions always win, even over a guest-specific
+include. To undo a rule, remove it where it was declared.
+
+- **include** accepts exact absolute guest file paths. Use letters, digits,
+  underscores, dots, plus signs, hyphens, `@` and `~` in path components.
+  No globs, variable expansion or directory traversal. An include cannot
+  add a recursive root or authorize reading credentials.
+- **exclude** uses case-sensitive paths. A leading slash anchors a pattern
+  at the guest root. Otherwise it can start at any directory. Use `*` and
+  `?` within a component and `**` as a whole component for zero or more
+  directories. A trailing slash matches descendants. Negation and character
+  classes are unsupported.
+
+Invalid rules, unknown guests and unsafe files stop capture before any guest
+is contacted. Keep secrets out of the code tree. Filename filters alone
+cannot identify sensitive contents. Exclusions leave existing copies intact
+and do not affect execution, health checks, required digests or trust checks.
+
+Upgrades and rollback preserve this file. Each supporting release applies
+its own defaults. Review new selections after switching releases. Older
+releases without site rules ignore exclusions, so check support before
+capturing again. Removing the file restores shipped defaults.

@@ -262,6 +262,9 @@ git -C /etc/labctl/guests status --short
 git -C /etc/labctl/guests diff -- web/health
 ```
 
+An `excluded` result means [site capture rules](configuration.md#site-capture-rules)
+skipped that script. Its existing mirror and health checks are unaffected.
+
 Review new files directly because git diff omits untracked files. Keep
 credentials and configuration data outside the script. Capture checks the
 file type, permissions, transfer digest and simple secret patterns. Inspect

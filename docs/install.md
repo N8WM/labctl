@@ -238,6 +238,7 @@ stay in place.
 | Retained location, when present | Contents |
 | --- | --- |
 | `/etc/labctl` | Inventory, guest captures and local Git history |
+| `/etc/labctl/footprint.toml` | Optional [site capture rules](configuration.md#site-capture-rules) |
 | `/var/log/homelab-updater` | Maintenance logs and boot reports |
 | `/var/cache/labctl` | Release check cache |
 | `/usr/local/bin/health` | Pre-existing or edited host health script |
