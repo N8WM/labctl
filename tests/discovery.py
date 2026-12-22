@@ -192,7 +192,7 @@ class Review(Fixture):
         first = review.inspect(self.guest)
         self.assertIsNotNone(first.snapshot)
         self.assertEqual(first.findings, (("untracked", "update"),))
-        enrolled = replace(self.guest, reviewed_files=first.observed)
+        enrolled = replace(self.guest, files=first.observed, integrity="strict")
         self.assertEqual(review.inspect(enrolled).findings, ())
         self.assertEqual((self.dirty/"update").read_text(), "private changes")
         (self.tree/"new").write_text("new")
@@ -204,19 +204,19 @@ class Review(Fixture):
 
     def test_pins_and_helpers(self):
         pins = review.inspect(self.guest).observed
-        pinned = replace(self.guest, check_files=pins)
+        pinned = replace(self.guest, files=pins)
         with self.assertRaises(ValueError):
-            inventory.validate([replace(pinned, reviewed_files=pins)])
-        self.assertEqual(review.inspect(pinned).observed, {})
+            inventory.from_row(dict(name="web",id=901,transport="lxc",check_files=pins,files=pins))
+        self.assertEqual(review.inspect(pinned).observed, pins)
         (self.tree/"lib").mkdir()
         for name in (self.layout.prepare, self.layout.probe):
             file = self.base/name[1:]
             file.write_text("helper")
             file.chmod(0o755)
-        fresh = replace(pinned, prepare_sha256=pins["update"])
+        fresh = replace(pinned, fresh_preview=True)
         result = review.inspect(fresh)
         self.assertIsNone(result.snapshot)
-        enrolled = replace(fresh, reviewed_files=result.observed)
+        enrolled = replace(fresh, files=result.observed)
         self.assertIsNotNone(review.inspect(enrolled).snapshot)
         self.update.write_text("different")
         changed = review.inspect(enrolled)
@@ -229,12 +229,12 @@ class Review(Fixture):
         for route in ("lxc", "ssh", "qga"):
             self.rows[0]["type"] = "lxc" if route == "lxc" else "qemu"
             guest = replace(self.guest, transport=route, user="operator", address="192.0.2.1",
-                            reviewed_files=digest)
+                            files=digest)
             with patch.object(capture_policy, "load", side_effect=AssertionError):
                 result = review.inspect(guest)
             self.assertIsNone(result.snapshot)
             self.assertIn(("changed", "update"), result.findings)
-            self.assertEqual(guest.reviewed_files, digest)
+            self.assertEqual(guest.files, digest)
 
     def test_review_command(self):
         import tomllib
@@ -242,8 +242,8 @@ class Review(Fixture):
             self.assertEqual(review.show([self.guest], "web"), 0)
         text = out.getvalue()
         self.assertNotIn("never-run", text)
-        table = tomllib.loads(text[text.index("[guest.reviewed_files]"):])
-        self.assertEqual(table["guest"]["reviewed_files"], review.inspect(self.guest).observed)
+        table = tomllib.loads(text[text.index("[guest.files]"):])
+        self.assertEqual(table["guest"]["files"], review.inspect(self.guest).observed)
 
     def test_unverifiable(self):
         self.update.chmod(0o777)
@@ -302,6 +302,51 @@ class Capture(Fixture):
 
     def pull(self, dry=False):
         return capture.run([self.guest], [] if dry else ["web"], dry)
+
+    def test_capture_shipped_helpers(self):
+        for path in (self.layout.prepare, self.layout.probe):
+            src = Path(probe.__file__).parent/Path(path).name
+            dest = self.base/path[1:]
+            dest.parent.mkdir(exist_ok=True)
+            dest.write_bytes(src.read_bytes())
+            dest.chmod(0o755 if path == self.layout.prepare else 0o644)
+        self.assertEqual(self.pull(), 0)
+        for path in (self.layout.prepare, self.layout.probe):
+            self.assertEqual((self.archive/"web"/path[1:]).read_bytes(),
+                             (self.base/path[1:]).read_bytes())
+
+    def test_excluded_unreadable_config(self):
+        path = self.base/self.layout.sudoers[1:]
+        path.parent.mkdir(parents=True)
+        path.touch(mode=0)
+        site = {"capture":{"include":[self.layout.sudoers]}}
+        if os.getuid() != 0:
+            policy = capture_policy.resolve(site, ["web"])["web"]
+            self.assertEqual(discovery.discover(self.guest, policy).state, "incomplete")
+        site["capture"]["exclude"] = [self.layout.sudoers]
+        policy = capture_policy.resolve(site, ["web"])["web"]
+        report = discovery.discover(self.guest, policy)
+        self.assertEqual(report.state, "complete")
+        self.assertNotIn(self.layout.sudoers[1:], [e.path for e in report.entries])
+
+    def test_partial_receipt(self):
+        (self.tree/"extra").write_text("additional")
+        real = os.replace
+        def replace_once(src, dest):
+            if dest.name == "update":
+                raise OSError("interrupted")
+            real(src, dest)
+        with patch.object(mirror.os, "replace", side_effect=replace_once):
+            with self.assertRaisesRegex(ValueError, "1 of 2 replacements confirmed"):
+                self.pull()
+        self.assertEqual((self.dest/"extra").read_text(), "additional")
+        self.assertFalse((self.dest/"update").exists())
+
+    def test_sensitive_assignments(self):
+        for text in (b'password="example"', b'export API_KEY=value', b'{"token":"example"}',
+                     b'token=secrets.token_hex(32) + "example"', b'PRIVATE KEY-----'):
+            with self.assertRaises(ValueError):
+                probe.screen(text)
 
     def test_review_and_missing(self):
         (self.tree/"lib").mkdir()

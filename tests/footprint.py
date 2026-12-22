@@ -23,6 +23,30 @@ class Layout(unittest.TestCase):
         footprint.load.cache_clear()
         self.addCleanup(footprint.load.cache_clear)
 
+    def test_migrate_inventory_without_writes(self):
+        path = self.tmp/"inventory.toml"
+        digest = "a"*64
+        seed = '[[guest]]\nname="web"\nid=901\ntransport="lxc"\n'
+        old = seed + f'prepare_sha256="{digest}"\n[guest.check_files]\nupdate="{digest}"\nbackup="{digest}"\n'
+        path.write_text(old)
+        legacy, = inventory.load(path)
+        self.assertEqual(path.read_text(), old)
+        self.assertTrue(legacy.fresh_preview)
+        self.assertEqual(legacy.integrity,"warn")
+        self.assertIn(footprint.load().command("backup"),legacy.commands())
+        path.write_text(seed + f'fresh_preview=true\n[guest.files]\nupdate="{digest}"\nbackup="{digest}"\n')
+        current, = inventory.load(path)
+        self.assertEqual(current.pins(), legacy.pins())
+        path.write_text(seed)
+        bare, = inventory.load(path)
+        self.assertFalse(bare.fresh_preview)
+        self.assertEqual(bare.integrity, "warn")
+        for invalid in ('fresh_preview=true', 'integrity="maybe"', 'fresh_preview="true"',
+                        'integrity="warn"\n[guest.check_files]', '[guest.files]\n"../bad"="'+digest+'"'):
+            path.write_text(seed + invalid)
+            with self.assertRaises(ValueError):
+                inventory.load(path)
+
     def test_defaults(self):
         layout = footprint.load()
         self.assertIs(layout, footprint.load())
@@ -45,8 +69,8 @@ class Layout(unittest.TestCase):
         with patch.object(footprint, "MANIFEST", path):
             for route in ("lxc", "ssh", "qga"):
                 guest = inventory.Guest("web", 991, route, user="operator",
-                                        check_files={"update":"a"*64, "preflight":"b"*64},
-                                        prepare_sha256="a"*64)
+                                        files={"update":"a"*64, "ready":"b"*64},
+                                        fresh_preview=True)
                 self.assertEqual(jobs.update_argv(guest)[-1], root+"/update")
                 self.assertEqual(health.command(guest, "capture")[-2], root+"/health")
                 args = checks.probe(guest)

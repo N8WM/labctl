@@ -72,6 +72,31 @@ class Health(unittest.TestCase):
         self.file.symlink_to("/usr/bin/true")
         self.assertEqual(self.invoke().returncode,21)
 
+    def test_inventory_without_mirror(self):
+        from dataclasses import replace
+        from updater import checks, monitor
+        guest = replace(self.guest, files={"health":"a"*64})
+        with patch.object(health,"MIRROR",self.root), patch.object(health,"fetch",return_value=(20,b"")):
+            row = {}
+            self.assertEqual(checks.service_check(guest,row)[0], "failed")
+            self.assertFalse(list(monitor.observations(row))[0][2])
+            self.assertEqual(health.status(replace(self.guest, files={"update":"b"*64})), "basic")
+
+    def test_health_digest_checks_same_descriptor(self):
+        from dataclasses import replace
+        self.file.write_text("#!/bin/sh\necho ran\n")
+        self.file.chmod(0o755)
+        def run(guest):
+            args = health.command(guest, "check")
+            code = health.SCRIPT.replace("owner = 0", f"owner = {os.getuid()}")
+            return subprocess.run([sys.executable,"-ISB","-c",code,"check","health",*args[args.index("guest"):]],
+                                  cwd=self.root, capture_output=True, timeout=5).returncode
+        self.assertEqual(run(replace(self.guest, files={"health":"a"*64})), 21)
+        self.assertEqual(run(replace(self.guest, integrity="strict")), 21)
+        self.assertEqual(run(replace(self.guest, files={"update":"c"*64})), 0)
+        digest = hashlib.sha256(self.file.read_bytes()).hexdigest()
+        self.assertEqual(run(replace(self.guest, files={"health":digest,"update":"c"*64})), 0)
+
     def test_missing_vs_new(self):
         with patch.object(health,"MIRROR",self.root),patch.object(health,"fetch",return_value=(20,b"")):
             self.assertEqual(health.status(self.guest),"basic")

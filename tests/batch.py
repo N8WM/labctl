@@ -37,7 +37,7 @@ class GuestBatch(unittest.TestCase):
         use(patch.object(sys.stdin, "isatty", return_value=True))
         self.answer = use(patch("builtins.input", return_value="y"))
         self.guests = [
-            inventory.Guest("one",900,"lxc",prepare_sha256="1"*64),
+            inventory.Guest("one",900,"lxc",fresh_preview=True, files={"update":"1"*64}),
             inventory.Guest("two",901,"ssh","demo","192.0.2.2"),
             inventory.Guest("three",902,"qga","admin"),
             inventory.Guest("parked",903,"lxc")]

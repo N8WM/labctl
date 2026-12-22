@@ -109,10 +109,12 @@ def guard(guest, argv, *, preflight=False, snapshot=None):
     layout = footprint.load()
     pins = guest.pins()
     files = [(layout.update, True, pins.get(layout.update))]
-    files.extend((path, True, digest) for path, digest in pins.items() if path != layout.update)
-    if guest.prepare_sha256:
-        files.extend([(layout.prepare, True, None), (layout.probe, False, None)])
-    if preflight and "preflight" not in guest.check_files:
+    commands = guest.commands()
+    helpers = (layout.prepare, layout.probe) if guest.fresh_preview else ()
+    for path in dict.fromkeys((*pins, *helpers)):
+        if path != layout.update:
+            files.append((path, path in commands, pins.get(path)))
+    if preflight and layout.preflight not in pins:
         files.append((layout.preflight, True, None))
     policy = json.dumps([files, ERRORS, layout.preflight if preflight else None])
     source = GUARD

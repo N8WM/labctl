@@ -80,7 +80,10 @@ The run carries a transient fingerprint of filenames, modes, sizes and
 digests. Guest guards rescan immediately before dispatch and reject a
 different set or an incomplete scan. This narrows the window for concurrent
 changes. It cannot prevent edits after the guard hands off to a script.
-Only inventory supplies durable evidence.
+Only inventory supplies durable evidence. Normalize older entries at load time.
+Use the guest's files table for digest resolution. Health reads only its
+own digest and checks the descriptor it executes. Manual preflight checks
+declared files and takes a fresh full-tree snapshot under strict coverage.
 
 [Manual capture](../capture.md) calls `discovery.fetch` separately for changed
 candidates. It uses the same probe with a single exact path. The host checks

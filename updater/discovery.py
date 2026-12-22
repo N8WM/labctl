@@ -107,8 +107,7 @@ def discover(guest, policy):
     if policy.code_root != layout.code_root:
         raise ValueError("Capture policy does not match the release")
     root = layout.code_root[1:]
-    commands = {layout.update, layout.health, layout.preflight, layout.prepare}
-    commands.update(layout.command(name) for name in guest.check_files)
+    commands = guest.commands()
     paths = policy.exact | commands | {layout.probe}
     exact = set()
     for path in paths:

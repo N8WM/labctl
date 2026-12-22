@@ -12,11 +12,11 @@ from . import (apt_preview, confirmation, dashboard, execution, footprint, host,
 
 
 def fresh(guest, snapshot=None):
-    if not guest.prepare_sha256:
+    if not guest.fresh_preview:
         raise ValueError("Guest is not enrolled for fresh previews")
     # Retain the same transport account and sudo boundary, with a distinct
     # executable. Older wrappers can treat unrecognized flags as upgrades.
-    argv = [*jobs.update_argv(guest, footprint.load().prepare), "prepare", guest.prepare_sha256]
+    argv = [*jobs.update_argv(guest, footprint.load().prepare), "prepare", guest.expected(footprint.load().update)]
     try:
         proc = subprocess.run(transports.command(guest, trust.guard(guest, argv, snapshot=snapshot), 390), stdin=subprocess.DEVNULL,
                               capture_output=True, timeout=405)
@@ -41,7 +41,7 @@ def fresh(guest, snapshot=None):
 
 
 def _estimate(guest, node, snapshot=None):
-    if guest.prepare_sha256:
+    if guest.fresh_preview:
         if planner.decision(guest, planner.resources(), node) != "planned":
             raise ValueError("Guest eligibility changed before preparation")
         return fresh(guest, snapshot)
@@ -50,7 +50,7 @@ def _estimate(guest, node, snapshot=None):
 
 
 def preview(guest, node, snapshot=None):
-    if not guest.prepare_sha256:
+    if not guest.fresh_preview:
         return _estimate(guest, node, snapshot)
     try:
         with execution.exclusive(jobs.LOCK):
@@ -107,7 +107,7 @@ def review_batch(plan, guests, *, combined=False):
             board.set(guest.name, "failed")
             return Prepared(guest, dict(error=str(exc)), None)
         except (ValueError, OSError, subprocess.SubprocessError):
-            board.set(guest.name, "failed" if guest.prepare_sha256 else "unavailable")
+            board.set(guest.name, "failed" if guest.fresh_preview else "unavailable")
             return Prepared(guest, dict(error="preparation_failed"), None, snapshot=snapshot)
 
     # Hold one lock across preparation, never while waiting for a human.
@@ -117,7 +117,7 @@ def review_batch(plan, guests, *, combined=False):
         with ThreadPoolExecutor(max_workers=2) as pool:
             prepared = list(pool.map(collect, selected))
 
-    blocked = [i for i in prepared if i.guest.prepare_sha256 and not i.receipt]
+    blocked = [i for i in prepared if i.guest.fresh_preview and not i.receipt]
     if blocked:
         for item in blocked:
             reason = item.estimate.get("error")

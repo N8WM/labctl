@@ -76,7 +76,14 @@ def point(link, target):
 def validate(path):
     cli = path / "bin/labctl"
     if CONFIG.is_file():
-        data = json.loads(read(cli, "list", "--json"))
+        try:
+            data = json.loads(read(cli, "list", "--json"))
+        except (subprocess.CalledProcessError, ValueError):
+            raise SystemExit(
+                "The selected version could not load the inventory. No switch made. "
+                "Check the guest settings. For rollback, restore the saved compatible "
+                "inventory and matching guest scripts and sudo rules, then retry --dry-run."
+            ) from None
         require(data["mode"] == "list" and data["items"], "Invalid inventory")
     else:
         # Fresh dry runs validate the seed without touching the host.

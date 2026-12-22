@@ -36,6 +36,10 @@ from an older version, you may see its original output until the next run.
 
 ## Roll back
 
+Save your current settings first. Older releases cannot read `[guest.files]`.
+Restore the previous inventory and corresponding guest scripts and sudo
+rules before validating a rollback across the layout change.
+
 Run `labctl self rollback --dry-run` and verify the displayed target. If it
 is the revision you want, run `labctl self rollback` and confirm. This needs
 a previous local installation. A fresh install has no rollback target.

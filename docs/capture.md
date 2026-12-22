@@ -22,6 +22,8 @@ capture. Review the [capture rules](configuration.md#site-capture-rules)
 for site exclusions and the [discovery limits](configuration.md#guest-file-discovery).
 Protected names are skipped. Binary data, invalid UTF-8 and common credential
 patterns can block a transfer. These checks cannot identify every secret.
+Sudoers files require an [explicit include](configuration.md#site-capture-rules).
+Excluded configuration outside the code directory is skipped before access.
 
 ## Migrate flat copies
 

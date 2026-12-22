@@ -23,9 +23,15 @@ def protected(parts):
 
 def screen(data):
     text = data.decode("utf-8")
+    # Skip only complete calls to the standard library random token generators.
+    # Keep the original bytes for transfer and reject ambiguous assignments.
+    inspected = text
+    if text.startswith("#!") and "python" in text.partition("\n")[0]:
+        inspected = re.sub(r"= *secrets\.token_(?:bytes|hex|urlsafe)\( *[0-9]* *\)(?= *[,)]| *$)",
+                           " <generated>", text, flags=re.MULTILINE)
     if "\x00" in text or re.search(
             r"""(?im)PRIVATE KEY-----|(?:password|passwd|secret|token|api[_-]?key|private[_-]?key|authorization)["']?\s*[:=]|://[^\s/]+:[^\s/]+@|gh[pousr]_[a-z0-9]{30,}|github_pat_""",
-            text):
+            inspected):
         raise ValueError("Review sensitive or binary file on guest")
 
 

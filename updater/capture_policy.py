@@ -61,7 +61,7 @@ def resolve(data, names):
     overrides = data.get("guests", {})
     if type(overrides) is not dict or overrides.keys() - names:
         raise ValueError("unknown guest or invalid guests table")
-    shipped = Rules(frozenset((layout.workflow, layout.sudoers)), layout.exclusions)
+    shipped = Rules(frozenset((layout.workflow,)), layout.exclusions)
     site = _rules(data.get("capture", {}))
     result = {}
     for name in names:
@@ -70,6 +70,8 @@ def resolve(data, names):
             raise ValueError("expected only capture in guest rules")
         layers = (_rules(guest.get("capture", {})), site, shipped)
         exact = frozenset().union(*(layer.include for layer in layers))
+        selection = Selection(layout.code_root, exact, layers)
+        exact = frozenset(path for path in exact if selection.candidate(path))
         files = {PurePosixPath(p) for p in exact}
         files.update(PurePosixPath(p) for p in (layout.update, layout.preflight, layout.health,
                                                 layout.prepare, layout.probe))
