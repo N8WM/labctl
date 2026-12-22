@@ -1,8 +1,9 @@
 # Labctl
 
 Labctl runs maintenance on a Proxmox VE host, LXC containers and Linux VMs.
-It previews package changes, runs each guest’s update script and checks
-service health afterward.
+Preview package changes, approve a batch and check service health from one
+terminal. Guests keep their own update scripts. You can reconnect to a
+running session if your connection drops.
 
 ## Install
 
@@ -22,7 +23,8 @@ Edit `/etc/labctl/inventory.toml` as root. Replace the disabled example
 with a guest’s Proxmox name, ID and connection method. Install
 `/usr/local/libexec/labctl/update` inside the guest before enabling it.
 Add `preflight` for maintenance prerequisites and `health` for service checks.
-See [configuration and guest setup](docs/configuration.md) for examples.
+See [guest setup](docs/configuration.md) for LXC, SSH and QGA examples
+or jump to the [inventory fields](docs/configuration.md#inventory-fields).
 
 ## Run
 
@@ -43,12 +45,12 @@ Reboots require separate confirmation.
 | --- | --- |
 | Preview all targets | `labctl plan` |
 | [Check maintenance readiness](docs/health.md#preflights) | `labctl preflight` |
-| Check pending reboots and packages | `labctl pending` |
+| [Check pending reboots and packages](docs/reports.md#pending-maintenance) | `labctl pending` |
 | Rejoin a maintenance session | `labctl attach` |
 | [Review guest files](docs/configuration.md#review-guest-files) | `labctl review web` |
 | [Capture guest files](docs/capture.md) | `labctl capture --dry-run` |
 | [Scheduled health checks](docs/health.md#scheduled-checks) | `labctl monitor status` |
-| Review results | `labctl history` |
+| [Review results](docs/reports.md#run-history) | `labctl history` |
 
 Run `labctl` for help. See the [operator guide](docs/usage.md),
 [troubleshooting](docs/troubleshooting.md) or [updating Labctl](docs/updates.md).

@@ -1,8 +1,15 @@
 # Inspect maintenance results
 
-Use `labctl pending` to see the current state, `labctl history` to review
-recorded runs and `labctl history --boots` to review startup checks.
-[Health checks](health.md) test service readiness independently.
+Use pending reports to decide what needs attention now. History shows what
+Labctl recorded during earlier runs, even for guests since removed.
+
+| Question | Command |
+| --- | --- |
+| [What remains to do?](#pending-maintenance) | `labctl pending` |
+| [What happened on one guest?](#run-history) | `labctl history web` |
+| [Which runs had urgent findings?](#reporting-priorities) | `labctl history --priority urgent` |
+| [What happened after a host restart?](recovery.md) | `labctl history --boots` |
+| [Are services ready now?](health.md) | `labctl health web -v` |
 
 ## Run history
 

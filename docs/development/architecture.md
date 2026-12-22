@@ -41,7 +41,7 @@ A role or path change requires updating the loader, consumers, fixtures and
 migration guide together. Bump the schema for incompatible meanings.
 Keep runtime state and operator policy outside the release manifest.
 
-[Site rules](../configuration.md#site-capture-rules) are separate from the
+[Site rules](../capture.md#site-capture-rules) are separate from the
 release layout. Load `capture_policy` once with the full inventory before
 selecting content. Use `Selection.candidate` as a filter before requesting
 bytes. Keep guest, site and release rules separate. Evaluate in that order
@@ -68,7 +68,7 @@ the required set and reviewed evidence separately. An `ok` entry with
 `candidate=False` can provide a digest but must not be copied. The
 `incomplete` state retains diagnostic rows for unsafe, inaccessible or
 changing paths. Transport errors, malformed replies and limits yield no
-entries. See [limits and states](../configuration.md#guest-file-discovery).
+entries. See [limits and states](../capture.md#guest-file-discovery).
 
 Discovery is neither an atomic snapshot nor authorization. A guest controls
 its own replies. Validate safety and identity again at capture or dispatch.
