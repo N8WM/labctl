@@ -2,7 +2,7 @@
 import json
 import subprocess
 from pathlib import Path
-from . import transports, trust
+from . import footprint, transports, trust
 
 from .paths import MIRROR
 # Exit codes belong to this adapter. Never interpret a service's own exit
@@ -51,7 +51,7 @@ sys.exit(0 if code == 0 else 1)
 
 def command(guest, mode):
     argv = ["/usr/bin/timeout", "-k", "2", "55", "/usr/bin/python3", "-ISB", "-c", SCRIPT, mode,
-            HOST_HEALTH if guest is None else trust.HEALTH, "host" if guest is None else "guest"]
+            HOST_HEALTH if guest is None else footprint.load().health, "host" if guest is None else "guest"]
     if guest is not None and guest.transport == "qga":
         argv = ["/usr/sbin/runuser", "-u", guest.user, "--", *argv]
     return argv

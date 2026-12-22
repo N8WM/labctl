@@ -109,7 +109,7 @@ ID in an optional, versioned record of observed outcomes. Example payload:
 ## Trust and migration
 
 See [guest migration](../configuration.md#migrate-guest-scripts) for cutover
-and rollback. The transport adapters use the paths in `updater/trust.py`.
+and rollback. The transport adapters use the [guest footprint](architecture.md#guest-footprint).
 Guest health and capture check the same parent directories, then operate
 on an open descriptor. The standalone APT helper resolves its wrapper
 relative to its own installation. Preserve the host health path separately.

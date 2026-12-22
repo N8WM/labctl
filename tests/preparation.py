@@ -14,8 +14,9 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from updater import guest_prepare as helper, inventory, jobs, preparation, planner, execution, trust
+from updater import footprint, guest_prepare as helper, inventory, jobs, preparation, planner, execution, trust
 
+LAYOUT = footprint.load()
 ZERO = dict(added=0, upgraded=0, names=[], archive_bytes=0)
 TOKEN = "a"*64
 
@@ -40,13 +41,13 @@ class Receipts(unittest.TestCase):
         guest = inventory.Guest("demo", 991, "lxc", prepare_sha256=self.digest)
         calls = []
         def transport(argv, **kwargs):
-            self.assertEqual(argv[-3:], [preparation.HELPER,"prepare",self.digest])
+            self.assertEqual(argv[-3:], [LAYOUT.prepare,"prepare",self.digest])
             calls.append("prepare")
             reply = helper.prepare(argv[-1])
             return subprocess.CompletedProcess(argv,0,json.dumps(reply).encode())
         def dispatch(target, argv, emit, timeout):
             self.assertEqual(target,guest)
-            self.assertEqual(argv[-3:-1],[jobs.UPDATER,"--prepared"])
+            self.assertEqual(argv[-3:-1],[LAYOUT.update,"--prepared"])
             helper.consume(argv[-1])
             calls.append("application")
             return 0
@@ -271,14 +272,14 @@ class Routing(unittest.TestCase):
                 guest = inventory.Guest("demo", 991, route, user="tester",
                                         check_files={"update":"a"*64, "backup":"b"*64} if enrolled else {},
                                         prepare_sha256="a"*64 if enrolled else "")
-                expected = [trust.UPDATER]
+                expected = [LAYOUT.update]
                 if enrolled:
-                    expected += [trust.BIN+"/backup", trust.HELPER, trust.APT_PROBE]
+                    expected += [LAYOUT.code_root+"/backup", LAYOUT.prepare, LAYOUT.probe]
                 with patch.object(jobs, "dispatch", return_value=0) as dispatch:
                     jobs.upgrade(guest, None, receipt=TOKEN if enrolled else None)
                 for argv in (jobs.checks.probe(guest), dispatch.call_args.args[1]):
                     files, _, hook = json.loads(argv[argv.index(trust.GUARD)+1])
-                    self.assertEqual([row[0] for row in files], expected + ([trust.PREFLIGHT] if hook else []))
+                    self.assertEqual([row[0] for row in files], expected + ([LAYOUT.preflight] if hook else []))
                     self.assertIn("/usr/local/libexec/labctl/update", argv)
                     self.assertNotIn("/usr/local/bin/update", " ".join(argv))
 
@@ -292,17 +293,17 @@ class Routing(unittest.TestCase):
             with patch.object(subprocess,"run",return_value=subprocess.CompletedProcess([],0,reply.encode())) as run:
                 self.assertEqual(preparation.fresh(guest),(ZERO,TOKEN))
                 argv=run.call_args.args[0]
-                self.assertIn(preparation.HELPER," ".join(argv))
+                self.assertIn(LAYOUT.prepare," ".join(argv))
                 self.assertIn(jobs.trust.GUARD.splitlines()[1]," ".join(argv))
-                self.assertNotIn(jobs.UPDATER,argv[-3:])
+                self.assertNotIn(LAYOUT.update,argv[-3:])
                 self.assertEqual("sudo" in " ".join(argv),route!="lxc")
             with patch.object(jobs,"dispatch",return_value=0) as dispatch:
                 jobs.upgrade(guest,lambda b:None,receipt=TOKEN)
                 argv = dispatch.call_args.args[1]
                 if route == "lxc":
-                    self.assertEqual(argv[-3:], [jobs.UPDATER,"--prepared",TOKEN])
+                    self.assertEqual(argv[-3:], [LAYOUT.update,"--prepared",TOKEN])
                 else:
-                    self.assertEqual(argv[-2:], [jobs.UPDATER,"--prepared"])
+                    self.assertEqual(argv[-2:], [LAYOUT.update,"--prepared"])
                     self.assertNotIn(TOKEN,argv[argv.index("/usr/bin/sudo"):])
                     # Substitute a harmless reader for the privileged command.
                     pipe = argv[argv.index("prepared")-3:argv.index("prepared")+2]
@@ -322,7 +323,7 @@ class Routing(unittest.TestCase):
 
     def test_wrapper_refresh_step(self):
         # Exercise only the development snippet with stub commands.
-        snippet=(ROOT/"updater/guest/refresh.sh").read_text().replace(preparation.HELPER,"check_receipt")
+        snippet=(ROOT/"updater/guest/refresh.sh").read_text().replace(LAYOUT.prepare,"check_receipt")
         src = """set -euo pipefail
 apt_command() { echo refresh; }
 check_receipt() { echo consume; test "$2" = "$EXPECTED"; }

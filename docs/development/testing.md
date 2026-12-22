@@ -18,6 +18,7 @@ suite and repeat the full command after fixing it.
 
 | Change | Check |
 | --- | --- |
+| Guest footprint | Check schema errors, alternate layouts and standalone helpers in `tests/footprint.py`, and archive contents in `tests/releases.py` |
 | Planning and inventory | Disabled, stopped, mismatched and unavailable targets in `tests/planning.py` |
 | Preparation and execution | Invalid receipts, uncertain completion and no double dispatch in `tests/preparation.py`, `tests/adapters.py` and `tests/execution.py` |
 | Output and results | Check file and pipe output in `tests/cli_output.py` and single dispatch across detach and reattach in `tests/sessions.py`. Also check narrow terminals, historical records and missing evidence. |

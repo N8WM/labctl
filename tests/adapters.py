@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from updater import execution, inventory, jobs, planner, qga
+from updater import footprint, execution, inventory, jobs, planner, qga
 
 CT = inventory.Guest("container",901,"lxc")
 SSH = inventory.Guest("remote",902,"ssh","tester","192.0.2.1")
@@ -80,9 +80,9 @@ else:
         cmds=[json.loads(s) for s in (self.root/"calls").read_text().splitlines()]
         self.assertEqual([c[0] for c in cmds],["/bin/bash","/usr/sbin/pct","/usr/bin/ssh"]+["/usr/sbin/qm"]*3)
         self.assertEqual(cmds[0][1],str(jobs.HOST))
-        self.assertEqual(cmds[1][1:],["exec","901","--",*jobs.trust.guard(CT,[jobs.UPDATER])])
+        self.assertEqual(cmds[1][1:],["exec","901","--",*jobs.trust.guard(CT,[footprint.load().update])])
         self.assertIn("-oServerAliveInterval=15",cmds[2])
-        self.assertEqual(shlex.split(cmds[2][-1]),jobs.trust.guard(SSH,["/usr/bin/sudo","-n",jobs.UPDATER]))
+        self.assertEqual(shlex.split(cmds[2][-1]),jobs.trust.guard(SSH,["/usr/bin/sudo","-n",footprint.load().update]))
         self.assertIn("/usr/bin/systemd-run",cmds[3])
         guarded = jobs.trust.guard(VM,jobs.update_argv(VM))
         self.assertEqual(cmds[3][-len(guarded):],guarded)
@@ -107,7 +107,7 @@ else:
 
     def test_host_is_single_purpose(self):
         script=jobs.HOST.read_text()
-        self.assertNotIn(jobs.UPDATER,script)
+        self.assertNotIn(footprint.load().update,script)
         subprocess.run(["/bin/bash","-n",jobs.HOST],check=True)
         # Replace the fixed PATH in a private copy. Never execute the stored script.
         script=script.replace("export PATH=/usr/sbin:/usr/bin:/sbin:/bin",f"export PATH={self.root}")

@@ -1,13 +1,7 @@
 """Guest-local checks before dispatch. Keep sudo grants tied to exact paths."""
 import json
 
-BIN = "/usr/local/libexec/labctl"
-HEALTH = BIN + "/health"
-UPDATER = BIN + "/update"
-PREFLIGHT = BIN + "/preflight"
-LIB = BIN + "/lib"
-HELPER = LIB + "/guest_prepare.py"
-APT_PROBE = LIB + "/apt_probe.py"
+from . import footprint
 
 
 class TrustError(ValueError):
@@ -92,12 +86,13 @@ os.execv(argv[0], argv)
 
 
 def guard(guest, argv, *, preflight=False):
-    files = [(UPDATER, True, guest.prepare_sha256 or guest.check_files.get("update"))]
-    files.extend((BIN + "/" + name, True, digest)
+    layout = footprint.load()
+    files = [(layout.update, True, guest.prepare_sha256 or guest.check_files.get("update"))]
+    files.extend((layout.command(name), True, digest)
                  for name, digest in guest.check_files.items() if name != "update")
     if guest.prepare_sha256:
-        files.extend([(HELPER, True, None), (APT_PROBE, False, None)])
+        files.extend([(layout.prepare, True, None), (layout.probe, False, None)])
     if preflight and "preflight" not in guest.check_files:
-        files.append((PREFLIGHT, True, None))
-    policy = json.dumps([files, ERRORS, PREFLIGHT if preflight else None])
+        files.append((layout.preflight, True, None))
+    policy = json.dumps([files, ERRORS, layout.preflight if preflight else None])
     return ["/usr/bin/python3", "-ISB", "-c", GUARD, policy, *argv]

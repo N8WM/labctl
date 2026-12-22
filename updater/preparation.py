@@ -7,8 +7,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import dashboard, host, apt_preview, confirmation, execution, inventory, jobs, planner, transports, trust
-from .trust import HELPER
+from . import (apt_preview, confirmation, dashboard, execution, footprint, host, inventory,
+               jobs, planner, transports, trust)
 
 
 def fresh(guest):
@@ -16,7 +16,7 @@ def fresh(guest):
         raise ValueError("Guest is not enrolled for fresh previews")
     # Retain the same transport account and sudo boundary, with a distinct
     # executable. Older wrappers can treat unrecognized flags as upgrades.
-    argv = [*jobs.update_argv(guest, HELPER), "prepare", guest.prepare_sha256]
+    argv = [*jobs.update_argv(guest, footprint.load().prepare), "prepare", guest.prepare_sha256]
     try:
         proc = subprocess.run(transports.command(guest, trust.guard(guest, argv), 390), stdin=subprocess.DEVNULL,
                               capture_output=True, timeout=405)

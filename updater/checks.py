@@ -1,7 +1,7 @@
 """Shared maintenance readiness and independent service checks."""
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import subprocess
-from . import backoff, health, transports, trust
+from . import backoff, footprint, health, transports, trust
 
 # A manual probe distinguishes basic readiness. Jobs only accept exit zero.
 BASIC = 46
@@ -31,7 +31,7 @@ fi
 
 def probe(guest, *, manual=False):
     account = guest.user if guest.transport != "lxc" else "root"
-    args = ["/bin/sh", "-c", PROBE, "preflight", account, str(BASIC if manual else 0), trust.UPDATER]
+    args = ["/bin/sh", "-c", PROBE, "preflight", account, str(BASIC if manual else 0), footprint.load().update]
     argv = trust.guard(guest, args, preflight=True)
     if guest.transport == "qga":
         argv = ["/usr/sbin/runuser", "-u", account, "--", *argv]

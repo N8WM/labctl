@@ -5,6 +5,8 @@ from ipaddress import IPv4Address
 import re
 import tomllib
 
+from . import footprint
+
 
 @dataclass(frozen=True)
 class Guest:
@@ -87,6 +89,7 @@ def validate(guests):
 
 
 def load(path):
+    footprint.load()  # Validate before planning or contacting any guest.
     data = tomllib.loads(path.read_text())
     if set(data) != {"guest"} or not isinstance(data["guest"], list):
         raise ValueError("Expected [[guest]] entries")

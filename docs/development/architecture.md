@@ -19,6 +19,34 @@ and maintenance lock as the installed command on that host.
    service health distinct. `postupdate.py` handles automatic health checks.
    `reboots.py` and `postboot.py` use boot evidence and bounded recovery checks.
 
+## Guest footprint
+
+[Schema 1](../../updater/footprint.toml) ships in the host package.
+`updater/footprint.py` validates and caches an immutable layout when
+inventory loads, before guest contact. Invalid layouts stop inventory
+operations. Help, version and release repair do not require a usable layout.
+Never fall back to guessed paths.
+
+- `code_root` is the one guest tree eligible for recursive discovery.
+  The command and APT groups identify known roles relative to that root.
+  Configuration entries identify exact absolute guest paths.
+- Required schema keys describe the layout. Guest files are required only
+  when the operation needs them. Keep permissions, execution identity,
+  arguments, timeouts and receipt handling in the existing adapters.
+- Preserve the host health path separately. Test standalone guest helpers
+  and the receipt consumer against the resolved layout. Guests must work
+  without a host checkout or a copy of the manifest.
+
+A role or path change requires updating the loader, consumers, fixtures and
+migration guide together. Bump the schema for incompatible meanings.
+Keep runtime state and operator policy outside the release manifest.
+
+[Site rules (#50)](https://github.com/N8WM/labctl/issues/50) are a separate
+planned input. Combine defaults, site additions and guest additions, then
+apply all capture exclusions. Omitted and empty lists inherit defaults.
+An exclusion cannot disable an integrity check. No release path or
+privilege overrides are part of this design.
+
 ## Design proposals
 
 - [Guest workflows](guest-workflows.md) compares ways to organize guest scripts and report steps.
