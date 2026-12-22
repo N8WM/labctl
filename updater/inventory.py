@@ -22,6 +22,14 @@ class Guest:
     prepare_sha256: str = ""
     reboot_after: list[str] = field(default_factory=list)
     reboot: str = ""
+    reviewed_files: dict[str, str] | None = None
+
+    def pins(self):
+        layout = footprint.load()
+        pins = {layout.command(k): v for k, v in self.check_files.items()}
+        if self.prepare_sha256:
+            pins[layout.update] = self.prepare_sha256
+        return pins
 
     def profile(self):
         return dict(id=self.id, parallel=self.reboot=="parallel")
@@ -54,6 +62,17 @@ def validate(guests):
                 not re.fullmatch("[0-9a-f]{64}", g.prepare_sha256)
                 or g.check_files.get("update", g.prepare_sha256) != g.prepare_sha256)):
             raise ValueError(f"{g.name}: invalid or conflicting preparation wrapper digest")
+        if g.reviewed_files is not None:
+            if not isinstance(g.reviewed_files, dict):
+                raise ValueError(f"{g.name}: expected a reviewed_files table")
+            root = footprint.load().code_root
+            pins = g.pins()
+            for path, digest in g.reviewed_files.items():
+                if (not isinstance(path, str) or not path.isprintable()
+                        or any(part in ("", ".", "..") for part in path.split("/"))
+                        or root + "/" + path in pins or not isinstance(digest, str)
+                        or not re.fullmatch("[0-9a-f]{64}", digest)):
+                    raise ValueError(f"{g.name}: invalid or duplicate reviewed file")
         if not valid_actions(g.actions):
             raise ValueError(f"{g.name}: expected short printable action labels")
         names.add(g.name)

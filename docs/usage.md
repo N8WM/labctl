@@ -12,7 +12,7 @@ Use a root shell on the Proxmox host. For a new installation, first
 | Host and eligible guests | `labctl plan` | `labctl update` |
 
 **Check the displayed targets before confirming.** A single guest defaults
-to yes. Host and batch updates default to no. Reboots always require separate
+to yes when all files are covered. Host and batch updates default to no. Reboots always require separate
 approval. Labctl does not back up application data for you.
 
 Use [`labctl capture`](capture.md) separately to review guest files for your private Git mirror.
@@ -96,8 +96,11 @@ node. It lists planned actions and any known interruption, then shows APT
 upgrade counts, new packages and archive size. Provisional counts carry an
 estimate note. Index handling is automatic and recorded in history. Narrow terminals
 show stacked values. Review the target, especially after reattaching.
-Enter accepts the capitalized choice. All individual guest updates use
-[Y/n]. Interruption notes remain visible and do not change the default.
+Enter accepts the capitalized choice. Single guests use [Y/n] when covered
+and [y/N] with untracked files. [Review guest files](configuration.md#review-guest-files)
+before accepting unexpected changes. Labctl rechecks the code directory
+before the fresh helper, update preflight and upgrade. A late change blocks
+that dispatch and leaves running work alone.
 
 A batch shows common work once, then each target, ID, APT counts, archive MB and possible
 interruptions. A tilde indicates an estimate, + marks new packages and ? means
@@ -196,7 +199,7 @@ verified reboot request can offer a separate restart. See [reboot review](recove
 Bare `labctl` shows help. Use `labctl plan` for a read-only scope preview.
 An open managed session takes precedence. Rejoining never expands it.
 
-1. Check eligibility before refresh. Skip stopped and disabled guests.
+1. Check eligibility and guest files before refresh. Skip stopped and disabled guests.
    Resolve blocked, mismatched or unavailable targets before proceeding.
    If all guests are parked the approval covers only the host.
 2. Under the maintenance lock, audit the host, refresh its indexes and

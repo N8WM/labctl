@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from updater import capture, health, health_mirror, mirror, paths, capture_policy, discovery, footprint, guest_discovery as probe, inventory, trust
+from updater import review, capture, health, health_mirror, mirror, paths, capture_policy, discovery, footprint, guest_discovery as probe, inventory, trust
 
 
 class Fixture(unittest.TestCase):
@@ -176,6 +176,104 @@ class Discovery(Fixture):
                 b'{"exited":1,"exitcode":0,"out-truncated":true}') or 0
             self.assertEqual(discovery.discover(replace(self.guest, transport="qga"), self.policy).state,
                              "unavailable")
+
+
+class Review(Fixture):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(patch.object(discovery.execution, "stream", side_effect=self.fixture))
+        self.enterContext(patch.object(mirror, "git", side_effect=AssertionError))
+        self.dirty = self.base/"dirty"
+        self.dirty.mkdir()
+        self.enterContext(patch.object(paths, "MIRROR", self.dirty))
+        (self.dirty/"update").write_text("private changes")
+
+    def test_optional_then_strict(self):
+        first = review.inspect(self.guest)
+        self.assertIsNotNone(first.snapshot)
+        self.assertEqual(first.findings, (("untracked", "update"),))
+        enrolled = replace(self.guest, reviewed_files=first.observed)
+        self.assertEqual(review.inspect(enrolled).findings, ())
+        self.assertEqual((self.dirty/"update").read_text(), "private changes")
+        (self.tree/"new").write_text("new")
+        result = review.inspect(enrolled)
+        self.assertIsNone(result.snapshot)
+        self.assertIn(("untracked", "new"), result.findings)
+        self.update.unlink()
+        self.assertIn(("missing", "update"), review.inspect(enrolled).findings)
+
+    def test_pins_and_helpers(self):
+        pins = review.inspect(self.guest).observed
+        pinned = replace(self.guest, check_files=pins)
+        with self.assertRaises(ValueError):
+            inventory.validate([replace(pinned, reviewed_files=pins)])
+        self.assertEqual(review.inspect(pinned).observed, {})
+        (self.tree/"lib").mkdir()
+        for name in (self.layout.prepare, self.layout.probe):
+            file = self.base/name[1:]
+            file.write_text("helper")
+            file.chmod(0o755)
+        fresh = replace(pinned, prepare_sha256=pins["update"])
+        result = review.inspect(fresh)
+        self.assertIsNone(result.snapshot)
+        enrolled = replace(fresh, reviewed_files=result.observed)
+        self.assertIsNotNone(review.inspect(enrolled).snapshot)
+        self.update.write_text("different")
+        changed = review.inspect(enrolled)
+        self.assertIn(("changed", "update"), changed.findings)
+        self.assertIsNone(changed.snapshot)
+
+    def test_review_ignores_capture_exclusions_on_each_route(self):
+        digest = review.inspect(self.guest).observed
+        self.update.write_text("modified")
+        for route in ("lxc", "ssh", "qga"):
+            self.rows[0]["type"] = "lxc" if route == "lxc" else "qemu"
+            guest = replace(self.guest, transport=route, user="operator", address="192.0.2.1",
+                            reviewed_files=digest)
+            with patch.object(capture_policy, "load", side_effect=AssertionError):
+                result = review.inspect(guest)
+            self.assertIsNone(result.snapshot)
+            self.assertIn(("changed", "update"), result.findings)
+            self.assertEqual(guest.reviewed_files, digest)
+
+    def test_review_command(self):
+        import tomllib
+        with patch("sys.stdout", new=io.StringIO()) as out:
+            self.assertEqual(review.show([self.guest], "web"), 0)
+        text = out.getvalue()
+        self.assertNotIn("never-run", text)
+        table = tomllib.loads(text[text.index("[guest.reviewed_files]"):])
+        self.assertEqual(table["guest"]["reviewed_files"], review.inspect(self.guest).observed)
+
+    def test_unverifiable(self):
+        self.update.chmod(0o777)
+        result = review.inspect(self.guest)
+        self.assertIsNone(result.snapshot)
+        self.assertIn(("unverifiable", "update"), result.findings)
+        self.rows[0]["status"] = "stopped"
+        self.assertIsNone(review.inspect(self.guest).snapshot)
+
+    def test_recheck_inside_dispatch(self):
+        # Run only the real guard followed by a harmless program in a temporary tree.
+        snap = review.inspect(self.guest).snapshot
+        args = trust.guard(self.guest, ["/bin/echo", "ready"], snapshot=snap)
+        args[0] = sys.executable
+        args[3] = args[3].replace("owner = 0", f"owner = {os.getuid()}")
+        args[3] = args[3].replace('BASE = "/"', f"BASE = {str(self.base)!r}")
+        args[5] = args[5].replace(self.layout.code_root + "/", "./")
+        def run():
+            return subprocess.run(args, cwd=self.tree, capture_output=True, timeout=5)
+        self.assertEqual(run().stdout, b"ready\n")
+        (self.tree/"extra").write_text("new")
+        self.assertEqual(run().returncode, 44)
+        (self.tree/"extra").unlink()
+        self.update.chmod(0o700)
+        self.assertEqual(run().returncode, 44)
+        self.update.chmod(0o755)
+        self.update.write_text("changed")
+        self.assertEqual(run().returncode, 44)
+        self.update.unlink()
+        self.assertEqual(run().returncode, 44)
 
 
 class Capture(Fixture):

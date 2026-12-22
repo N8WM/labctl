@@ -46,6 +46,8 @@ class GuestBatch(unittest.TestCase):
         self.rows = [dict(name=g.name,vmid=g.id,node=node,type="lxc" if g.transport=="lxc" else "qemu",
                           status="stopped" if g.name=="parked" else "running") for g in self.guests]
         use(patch.object(planner, "resources", return_value=self.rows))
+        from updater import review
+        self.inspect = use(patch.object(review, "inspect", return_value=review.Result("a"*64, (), {})))
         self.fresh = use(patch.object(preparation, "fresh", return_value=(ZERO,TOKEN)))
         self.cached = use(patch.object(apt_preview, "probe", return_value=ZERO))
         self.observe = use(patch.object(pending, "observe", return_value=pending.unavailable()))
@@ -69,6 +71,30 @@ class GuestBatch(unittest.TestCase):
         self.review = self.use(patch.object(host_reboot, "review", return_value="declined"))
         self.select = self.use(patch.object(single.reboots, "select", return_value=[]))
         self.observe.return_value = dict(flag=flag, boot="12345678-1234-1234-1234-123456789abc")
+
+    def test_block_before_any_preparation(self):
+        from updater import review
+        self.combined()
+        def inspect(g):
+            self.assertNotEqual(g.name, "parked")
+            return review.Result(None, (("changed", "update"),), {})
+        self.inspect.side_effect = inspect
+        self.assertEqual(self.invoke(), 2)
+        self.assertEqual(self.inspect.call_count, 3)
+        for name in ("one", "two", "three"):
+            self.assertIn(f"{name}  changed  update".encode(), self.output.buffer.getvalue())
+        for action in (self.prepare, self.fresh, self.cached, self.answer, self.verify, self.upgrade):
+            action.assert_not_called()
+
+    def test_review_cancel_untracked(self):
+        from updater import review
+        self.inspect.return_value = review.Result("a"*64, (("untracked", "health"),), {})
+        self.answer.return_value = ""
+        self.assertEqual(self.invoke("two", "three"), 2)
+        self.answer.assert_called_once()
+        self.verify.assert_not_called()
+        self.upgrade.assert_not_called()
+        self.assertIn(b"two  untracked  health", self.output.buffer.getvalue())
 
     def test_combined_success(self):
         self.combined()
@@ -395,7 +421,7 @@ class GuestBatch(unittest.TestCase):
 
     def test_cli_batch_isolated_and_one_prompt(self):
         def simulate(g, emit, **kwargs):
-            self.assertEqual(kwargs, {"receipt":TOKEN} if g.name=="one" else {})
+            self.assertEqual(kwargs, {"receipt":TOKEN if g.name=="one" else None, "snapshot":"a"*64})
             with self.assertRaises(BlockingIOError), execution.exclusive(jobs.LOCK):
                 pass
             emit(f"output-only-{g.name}\n".encode())

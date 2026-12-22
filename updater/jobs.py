@@ -32,7 +32,7 @@ def dispatch(guest, argv, emit, timeout):
     return execution.stream(argv, emit, timeout)
 
 
-def upgrade(guest, emit, *, receipt=None):
+def upgrade(guest, emit, *, receipt=None, snapshot=None):
     # Preserve the missing-installation guard across chunk boundaries.
     tail = b""
     missing = False
@@ -61,7 +61,7 @@ def upgrade(guest, emit, *, receipt=None):
     # timer on an attached update process. SSH still detects lost connections.
     timeout = 7200 if guest is not None and guest.transport == "qga" else None
     if guest is not None:
-        argv = trust.guard(guest, argv)
+        argv = trust.guard(guest, argv, snapshot=snapshot)
     code = dispatch(guest, argv, observe, timeout)
     if code == 0 and missing:
         emit(b"\nERROR: missing installation reported despite exit 0.\n")
@@ -69,14 +69,14 @@ def upgrade(guest, emit, *, receipt=None):
     return code
 
 
-def verify(guest, emit):
+def verify(guest, emit, *, snapshot=None):
     """Exercise the same job transports with read-only probes, never upgrade."""
     if guest is None:
         status, message = checks.host_check()
         if status != "passed":
             emit(("  " + message + "\n").encode())
         return 0 if status == "passed" else 1
-    code = dispatch(guest, checks.probe(guest), emit, 360)
+    code = dispatch(guest, checks.probe(guest, snapshot=snapshot), emit, 360)
     if code:
         _, reason = checks.guest_result(code)
         emit((reason + "\n").encode())

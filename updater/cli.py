@@ -112,6 +112,8 @@ labctl update selects the host and all eligible guests by default.""")
             cmd.add_argument("--json", action="store_true", help="emit machine-readable results")
         return cmd
 
+    review = add("review", "Compare guest code and show unpinned digests", machine=False)
+    review.add_argument("name", metavar="NAME")
     pull = add("capture", "Review guest files for the private Git mirror",
                targets="guest names (default: all guests)", machine=False)
     pull.add_argument("--dry-run", action="store_true", help="review without writing")
@@ -232,6 +234,9 @@ def execute(root, opt, managed):
                 history.display(single.LOG_DIR, opt.json, targets=opt.targets, priority=opt.priority)
             return 0
         guests = inventory.load(CONFIG)
+        if action == "review":
+            from . import review
+            return review.show(guests, opt.name)
         if action == "capture":
             from . import capture
             return capture.run(guests, opt.targets, opt.dry_run)

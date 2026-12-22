@@ -1,7 +1,9 @@
 """Guest-local checks before dispatch. Keep sudo grants tied to exact paths."""
 import json
 
-from . import footprint
+from pathlib import Path
+
+from . import footprint, guest_discovery
 
 
 class TrustError(ValueError):
@@ -39,7 +41,16 @@ def check_parents(path, seen):
         seen[parent] = s
 """
 
-GUARD = PARENTS + """
+RECHECK = """
+import json, sys
+root, expected = json.loads(sys.argv.pop(1))
+state, rows = scan(root, set(), safe_directory, safe_file)
+if state != "done" or fingerprint(rows) != expected:
+    print("Guest files changed or unavailable. Review before retrying.", file=sys.stderr)
+    sys.exit(44)
+"""
+
+DISPATCH = """
 import hashlib, json, sys
 
 def reject(code):
@@ -91,14 +102,22 @@ os.execv(argv[0], argv)
 """
 
 
-def guard(guest, argv, *, preflight=False):
+GUARD = PARENTS + DISPATCH
+
+
+def guard(guest, argv, *, preflight=False, snapshot=None):
     layout = footprint.load()
-    files = [(layout.update, True, guest.prepare_sha256 or guest.check_files.get("update"))]
-    files.extend((layout.command(name), True, digest)
-                 for name, digest in guest.check_files.items() if name != "update")
+    pins = guest.pins()
+    files = [(layout.update, True, pins.get(layout.update))]
+    files.extend((path, True, digest) for path, digest in pins.items() if path != layout.update)
     if guest.prepare_sha256:
         files.extend([(layout.prepare, True, None), (layout.probe, False, None)])
     if preflight and "preflight" not in guest.check_files:
         files.append((layout.preflight, True, None))
     policy = json.dumps([files, ERRORS, layout.preflight if preflight else None])
-    return ["/usr/bin/python3", "-ISB", "-c", GUARD, policy, *argv]
+    source = GUARD
+    args = []
+    if snapshot is not None:
+        source = Path(guest_discovery.__file__).read_text() + PARENTS + RECHECK + DISPATCH
+        args.append(json.dumps([layout.code_root[1:], snapshot]))
+    return ["/usr/bin/python3", "-ISB", "-c", source, *args, policy, *argv]

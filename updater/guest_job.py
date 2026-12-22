@@ -103,10 +103,11 @@ class GuestJob(MaintenanceJob):
         super().__init__(item.guest, item.guest, item.estimate, bool(item.receipt),
                          node, base, batch_id, stack, stop)
         self.receipt = item.receipt
+        self.snapshot = item.snapshot
 
     def perform(self, output):
         self.record.save("preflight")
-        code = jobs.verify(self.guest, output)
+        code = jobs.verify(self.guest, output, snapshot=self.snapshot)
         self.record.save("preflight_result", probe_exit=code)
         if code != 0 or self.stop or not self.logging_ok:
             output(b"Preflight did not clear. No upgrade started.\n")
@@ -124,6 +125,4 @@ class GuestJob(MaintenanceJob):
             return 1
         self.dispatched = True
         self.board.set(self.target.name, "updating")
-        if self.receipt:
-            return jobs.upgrade(self.guest, output, receipt=self.receipt)
-        return jobs.upgrade(self.guest, output)
+        return jobs.upgrade(self.guest, output, receipt=self.receipt, snapshot=self.snapshot)

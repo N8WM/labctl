@@ -74,6 +74,14 @@ Discovery is neither an atomic snapshot nor authorization. A guest controls
 its own replies. Validate safety and identity again at capture or dispatch.
 Keep comparison, review and writes outside discovery.
 
+[Guest file review](../configuration.md#review-guest-files) uses a code-only
+selection. The entire selected fleet passes review before package preparation.
+The run carries a transient fingerprint of filenames, modes, sizes and
+digests. Guest guards rescan immediately before dispatch and reject a
+different set or an incomplete scan. This narrows the window for concurrent
+changes. It cannot prevent edits after the guard hands off to a script.
+Only inventory supplies durable evidence.
+
 [Manual capture](../capture.md) calls `discovery.fetch` separately for changed
 candidates. It uses the same probe with a single exact path. The host checks
 the result against discovery before review. `mirror` owns private Git checks

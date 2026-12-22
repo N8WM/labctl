@@ -8,17 +8,17 @@ import sys
 from pathlib import Path
 
 from . import (apt_preview, confirmation, dashboard, execution, footprint, host, inventory,
-               jobs, planner, transports, trust)
+               jobs, planner, review, transports, trust)
 
 
-def fresh(guest):
+def fresh(guest, snapshot=None):
     if not guest.prepare_sha256:
         raise ValueError("Guest is not enrolled for fresh previews")
     # Retain the same transport account and sudo boundary, with a distinct
     # executable. Older wrappers can treat unrecognized flags as upgrades.
     argv = [*jobs.update_argv(guest, footprint.load().prepare), "prepare", guest.prepare_sha256]
     try:
-        proc = subprocess.run(transports.command(guest, trust.guard(guest, argv), 390), stdin=subprocess.DEVNULL,
+        proc = subprocess.run(transports.command(guest, trust.guard(guest, argv, snapshot=snapshot), 390), stdin=subprocess.DEVNULL,
                               capture_output=True, timeout=405)
         code, data = transports.result(guest, proc)
         if code in trust.ERRORS:
@@ -40,21 +40,21 @@ def fresh(guest):
         raise ValueError("Fresh preview failed or could not be verified. No upgrade started.") from None
 
 
-def _estimate(guest, node):
+def _estimate(guest, node, snapshot=None):
     if guest.prepare_sha256:
         if planner.decision(guest, planner.resources(), node) != "planned":
             raise ValueError("Guest eligibility changed before preparation")
-        return fresh(guest)
+        return fresh(guest, snapshot)
     source = Path(__file__).with_name("apt_probe.py").read_text()
     return apt_preview.probe(guest, source), None
 
 
-def preview(guest, node):
+def preview(guest, node, snapshot=None):
     if not guest.prepare_sha256:
-        return _estimate(guest, node)
+        return _estimate(guest, node, snapshot)
     try:
         with execution.exclusive(jobs.LOCK):
-            return _estimate(guest, node)
+            return _estimate(guest, node, snapshot)
     except execution.LockBusy:
         raise ValueError("Maintenance lock busy. No preparation started.") from None
 
@@ -65,6 +65,7 @@ class Prepared:
     estimate: dict
     receipt: str | None = field(repr=False)
     versions: dict | None = field(default=None, repr=False)
+    snapshot: str | None = field(default=None, repr=False)
 
 
 def review_batch(plan, guests, *, combined=False):
@@ -95,15 +96,19 @@ def review_batch(plan, guests, *, combined=False):
     if not selected and not combined:
         return []
 
+    results = review.gate(plan, selected)
+
     def collect(guest):
+        snapshot = results[guest.name].snapshot
         try:
-            return Prepared(guest, *board.prepare(guest.name, _estimate, guest, plan["node"]))
+            data = board.prepare(guest.name, _estimate, guest, plan["node"], snapshot)
+            return Prepared(guest, *data, snapshot=snapshot)
         except trust.TrustError as exc:
             board.set(guest.name, "failed")
             return Prepared(guest, dict(error=str(exc)), None)
         except (ValueError, OSError, subprocess.SubprocessError):
             board.set(guest.name, "failed" if guest.prepare_sha256 else "unavailable")
-            return Prepared(guest, dict(error="preparation_failed"), None)
+            return Prepared(guest, dict(error="preparation_failed"), None, snapshot=snapshot)
 
     # Hold one lock across preparation, never while waiting for a human.
     with execution.exclusive(jobs.LOCK), dashboard.Dashboard(plan, "PREPARING") as board:
