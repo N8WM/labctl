@@ -85,6 +85,10 @@ def plan():
         if os.path.lexists(path):
             p.keep[path] = reason
 
+    policy = site.CONFIG.parent / "footprint.toml"
+    if os.path.lexists(policy):
+        p.keep[policy] = "site capture rules"
+
     for path in (site.HEALTH, site.OVERRIDE, site.SERVICE, site.TIMER):
         ownership.safe_parent(path)
         if not os.path.lexists(path):

@@ -41,11 +41,13 @@ A role or path change requires updating the loader, consumers, fixtures and
 migration guide together. Bump the schema for incompatible meanings.
 Keep runtime state and operator policy outside the release manifest.
 
-[Site rules (#50)](https://github.com/N8WM/labctl/issues/50) are a separate
-planned input. Combine defaults, site additions and guest additions, then
-apply all capture exclusions. Omitted and empty lists inherit defaults.
-An exclusion cannot disable an integrity check. No release path or
-privilege overrides are part of this design.
+[Site rules](../configuration.md#site-capture-rules) are separate from the
+release layout. Load `capture_policy` once with the full inventory before
+selecting content. Use `Selection.candidate` as a filter before requesting
+bytes. A candidate still needs file safety checks, bounded reads, secret
+screening and review. Only the code root can be traversed recursively.
+Inspect exact paths individually. Never apply content exclusions to the
+integrity file set or use them to authorize guest commands.
 
 ## Design proposals
 

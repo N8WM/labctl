@@ -5,8 +5,9 @@ import os
 import re
 import socket
 import subprocess
+import sys
 import tempfile
-from . import health, inventory, planner, recovery, transports
+from . import capture_policy, footprint, health, inventory, planner, recovery, transports
 
 
 def capture(guest):
@@ -60,11 +61,20 @@ def main(names):
     if not names or "host" in names:
         print("Usage: bin/sync-health NAME ... | guests")
         return 2
-    _, selected = planner.select(inventory.load(recovery.CONFIG), names)
+    try:
+        guests = inventory.load(recovery.CONFIG)
+        _, selected = planner.select(guests, names)
+        policies = capture_policy.load(guests)
+    except (OSError, ValueError) as exc:
+        print(exc, file=sys.stderr)
+        return 2
     node = socket.gethostname().split(".")[0]
     failed = False
     for guest in selected:
         try:
+            if not policies[guest.name].candidate(footprint.load().health):
+                print(guest.name, "excluded", flush=True)
+                continue
             state = planner.decision(guest, planner.resources(), node)
             if state == "planned":
                 state = store(health.MIRROR,guest.name,capture(guest))

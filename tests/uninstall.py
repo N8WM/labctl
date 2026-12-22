@@ -122,6 +122,17 @@ class Removal(unittest.TestCase):
             self.assertEqual(self.invoke(*args), 0)
             self.assertIn("/usr/local/libexec/labctl/", self.out.getvalue())
 
+    def test_capture_policy_is_retained(self):
+        self.install()
+        policy = i.CONFIG.parent/"footprint.toml"
+        policy.write_text("[capture]")
+        for args in (["--dry-run"], []):
+            self.out.seek(0)
+            self.out.truncate()
+            self.assertEqual(self.invoke(*args), 0)
+            self.assertIn(str(policy), self.out.getvalue())
+            self.assertEqual(policy.read_text(), "[capture]")
+
     def test_monitor_status_and_busy(self):
         self.setup_monitor()
         self.assertEqual(monitor.control("status"), 0)

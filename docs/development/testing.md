@@ -18,6 +18,7 @@ suite and repeat the full command after fixing it.
 
 | Change | Check |
 | --- | --- |
+| Site capture rules | Exercise inheritance, unsafe files and exclusions in `tests/capture_policy.py` and retained site files in `tests/uninstall.py` |
 | Guest footprint | Check schema errors, alternate layouts and standalone helpers in `tests/footprint.py`, and archive contents in `tests/releases.py` |
 | Planning and inventory | Disabled, stopped, mismatched and unavailable targets in `tests/planning.py` |
 | Preparation and execution | Invalid receipts, uncertain completion and no double dispatch in `tests/preparation.py`, `tests/adapters.py` and `tests/execution.py` |
