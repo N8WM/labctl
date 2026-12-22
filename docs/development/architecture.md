@@ -53,6 +53,27 @@ screening and review. Only the code root can be traversed recursively.
 Inspect exact paths individually. Never apply content exclusions to the
 integrity file set or use them to authorize guest commands.
 
+### Read-only discovery
+
+Pass `capture_policy.load(guests)[guest.name]` to
+`discovery.discover(guest, selection)` using the full inventory for policy
+validation. The adapter checks Proxmox identity and state, then sends one
+bounded probe using the normal LXC, SSH or QGA account. The QGA process drops
+to the configured account. The probe uses the shared trust predicates and
+directory descriptors. There is no guest installation or persistent state.
+
+Consume the sorted entries only after checking the report state. A
+`complete` report can include missing or excluded paths. Compare those with
+the required set and reviewed evidence separately. An `ok` entry with
+`candidate=False` can provide a digest but must not be copied. The
+`incomplete` state retains diagnostic rows for unsafe, inaccessible or
+changing paths. Transport errors, malformed replies and limits yield no
+entries. See [limits and states](../configuration.md#guest-file-discovery).
+
+Discovery is neither an atomic snapshot nor authorization. A guest controls
+its own replies. Validate safety and identity again at capture or dispatch.
+Keep comparison, review and writes outside discovery.
+
 ## Design proposals
 
 - [Guest workflows](guest-workflows.md) compares ways to organize guest scripts and report steps.

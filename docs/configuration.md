@@ -348,8 +348,8 @@ link at most 64 KiB in size.
 
 The current [health capture command](health.md#version-control-and-rollback)
 only copies health scripts. It respects exclusions before guest contact.
-Extra file selections are available to the policy resolver. They do not
-cause this command to fetch other files.
+The [discovery component](#guest-file-discovery) uses additional file
+selections. They do not cause this command to fetch other files.
 
 To keep checking services on `web` while excluding its script from capture,
 use the following file. Replace `web` with a guest in inventory.
@@ -409,3 +409,31 @@ Upgrades and rollback preserve this file. Each supporting release applies
 its own defaults. Review new selections after switching releases. Older
 releases without site rules ignore exclusions, so check support before
 capturing again. Removing the file restores shipped defaults.
+
+### Guest file discovery
+
+Discovery is an internal read-only operation. It has no standalone command
+and does not run during ordinary maintenance. It walks the guest code
+directory and checks individual configured paths elsewhere. It never
+executes discovered scripts, changes permissions or writes to a mirror.
+
+For readable files it returns guest-relative paths, permission bits, byte
+counts and SHA-256 digests. File contents stay on the guest. An exclusion
+from capture can still leave a digest available for integrity review.
+Protected names such as `.env` are skipped before hashing. Keep secrets
+outside the tree. Names alone cannot identify every secret.
+
+| Result | Meaning |
+| --- | --- |
+| Absent | The expected path was missing. Check whether that guest needs it. |
+| Excluded | A protected name was skipped. No file digest is available. |
+| Unsafe | Check ownership, links, file type, parent permissions or command mode. |
+| Changed | A file or directory changed during inspection. Retry after edits finish. |
+| Inaccessible | Check access as the transport account. Discovery never elevates permissions. |
+| Offline or unavailable | The guest was stopped or the transport could not confirm a result. |
+| Limit, timeout or invalid | Inspect size, depth and connectivity. No usable scan was returned. |
+
+A scan permits at most 512 visited entries including directories, 512 result
+rows, 32 levels, 1 MiB per file and 16 MiB of file data in total. The guest
+probe has 30 seconds. Requests are limited to 64 KiB and transport replies
+to 512 KiB. An incomplete result cannot establish that the guest is unchanged.

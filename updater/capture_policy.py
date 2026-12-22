@@ -7,19 +7,11 @@ import stat
 import tomllib
 
 from . import footprint, paths
+from .guest_discovery import protected
 from .capture_patterns import matches, parts_of, pattern
 
 LIMIT = 65536
 ROOT_UID = 0
-
-
-def _protected(parts):
-    # A first filter only. Discovery must still check file safety and content.
-    name = parts[-1].lower()
-    return (parts[0] in {"dev", "proc", "sys", "run"} or
-            any(p in {".git", ".ssh", ".gnupg"} for p in parts) or
-            name in {"shadow", "shadow-", "gshadow", "gshadow-", "id_rsa", "id_ed25519"} or
-            name.startswith(".env") or name.endswith((".key", ".pem", ".p12", ".pfx", ".env")))
 
 
 @dataclass(frozen=True)
@@ -37,7 +29,7 @@ class Selection:
     def candidate(self, path):
         """Exclude before requesting contents. A match alone never authorizes a copy."""
         parts = parts_of(path)
-        if _protected(parts):
+        if protected(parts):
             return False
         for layer in self.layers:
             if any(matches(rule, parts) for rule in layer.exclusions):
@@ -55,7 +47,7 @@ def _rules(table):
         raise ValueError("include and exclude must be arrays")
     for path in include:
         parts = parts_of(path)
-        if _protected(parts) or any(not re.fullmatch(r"[A-Za-z0-9_.@+~-]+", p) for p in parts):
+        if protected(parts) or any(not re.fullmatch(r"[A-Za-z0-9_.@+~-]+", p) for p in parts):
             raise ValueError("protected or invalid include path")
     return Rules(frozenset(include), frozenset(map(pattern, exclude)))
 
