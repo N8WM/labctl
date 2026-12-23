@@ -121,6 +121,8 @@ class Record:
                 event.update(last_stage=previous, status=result["status"],
                              exit_code=result.get("exit_code"),
                              duration_seconds=result.get("duration_seconds"))
+                if "preparation_seconds" in result:
+                    event["preparation_seconds"] = result["preparation_seconds"]
                 atomic(self.job / "result.json", event)
             with open(self.directory / "events.jsonl", "a", opener=private) as stream:
                 stream.write(json.dumps(event) + "\n")
@@ -180,9 +182,10 @@ def records(base):
                     stage = data.get("last_stage")
                     if stage in ("confirmed", "preflight", "preflight_result", "eligibility", "dispatch"):
                         row["last_stage"] = stage
-                    duration = data.get("duration_seconds")
-                    if type(duration) in (int, float) and 0 <= duration < float("inf"):
-                        row["duration_seconds"] = duration
+                    for key in ("duration_seconds", "preparation_seconds"):
+                        duration = data.get(key)
+                        if type(duration) in (int, float) and 0 <= duration < float("inf"):
+                            row[key] = duration
                     if isinstance(data.get("findings"), list):
                         row["findings"] = data["findings"]
                     observations = data.get("observations")

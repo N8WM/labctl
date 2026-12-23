@@ -125,6 +125,9 @@ class GuestBatch(unittest.TestCase):
         self.assertEqual(self.upgrade.call_args_list[0].kwargs["receipt"],TOKEN)
         rows = self.records()
         self.assertEqual(set(rows), {"host","one","two","three"})
+        for row in rows.values():
+            self.assertGreaterEqual(row["preparation_seconds"], 0)
+            self.assertGreaterEqual(row["duration_seconds"], 0)
         self.assertEqual(len({r["batch_id"] for r in rows.values()}), 1)
         self.assertIn(b"4/4 succeeded", self.output.buffer.getvalue())
         self.assertIn(b"APT MB", self.output.buffer.getvalue())

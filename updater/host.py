@@ -89,6 +89,7 @@ def run(on_confirm=None):
             confirmation.header(target, node)
             with dashboard.Dashboard(plan, "PREPARING") as board:
                 approved = board.prepare("host", prepare)
+            board.record_preparation(plan)
             confirmation.packages(approved[0], True)
             if not confirmation.confirm("Proceed?", default_yes=False):
                 print("  Cancelled. No upgrade started.")

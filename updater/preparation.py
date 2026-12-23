@@ -116,6 +116,7 @@ def review_batch(plan, guests, *, combined=False):
             estimate, versions = board.prepare("host", host.prepare)
         with ThreadPoolExecutor(max_workers=2) as pool:
             prepared = list(pool.map(collect, selected))
+    board.record_preparation(plan)
 
     blocked = [i for i in prepared if i.guest.fresh_preview and not i.receipt]
     if blocked:
