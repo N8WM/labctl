@@ -160,7 +160,8 @@ def build(stage, verified, *, verbose=False):
     source = shutil.copytree(directory, stage/rev)
     (source/"REVISION").write_text(rev+"\n")
     with tempfile.TemporaryFile() as log:
-        if subprocess.run(["./tests/run"],cwd=source,stdout=log,stderr=log).returncode:
+        if subprocess.run(["./tests/run"],cwd=source,stdin=subprocess.DEVNULL,
+                          stdout=log,stderr=log).returncode:
             log.seek(0)
             raise SystemExit("Validation failed.\n" + log.read().decode(errors="replace")[-1800:])
         if verbose:
