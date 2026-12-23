@@ -3,11 +3,14 @@ from datetime import datetime
 from pathlib import Path
 import json
 import os
+import socket
+import subprocess
+import sys
 import tempfile
 import time
 
 from scripts import install as site, monitoring, ownership
-from . import checks, execution, inventory, notifications, planner, sessions
+from . import checks, execution, inventory, notifications, planner, sessions, terminal
 
 
 def observations(row):
@@ -98,12 +101,14 @@ def scheduled():
             if site.unit_state(site.SERVICE)["ActiveState"] not in ("inactive", "failed"):
                 return
             data = load()
+            start = time.monotonic()
             guests = inventory.load(site.CONFIG)
             report = planner.plan(guests, [])
             if report["error"]:
                 raise ValueError(report["error"])
             rows = [row for row in report["items"] if row["status"] == "planned"]
             checks.apply(report, guests, services=True)
+            data["duration"] = time.monotonic() - start
             process(data, report["node"], rows, int(time.time()))
     except execution.LockBusy:
         return
@@ -112,28 +117,77 @@ def scheduled():
 def manage(operation):
     if os.geteuid():
         raise ValueError("Run monitor commands as root")
+    if operation == "test":
+        return notify(operation)
+    if operation not in ("enable", "disable", "status"):
+        raise ValueError("Unknown monitor command")
     try:
         with execution.exclusive(site.LOCK):
-            return control(operation)
+            if operation == "status":
+                return status()
+            if operation == "enable":
+                load()  # Avoid enabling with an invalid incident record.
+            changed = monitoring.configure(operation == "enable")
+            print("  Monitoring enabled." if operation == "enable" else "  Monitoring disabled.",
+                  flush=True)
     except execution.LockBusy:
         raise ValueError("Maintenance or monitoring is in progress. Retry when idle.") from None
+    # Slow mail delivery should not hold the maintenance lock.
+    return notify(operation) if changed else 0
 
 
-def control(operation):
-    if operation == "disable":
-        monitoring.configure(False)
-        print("  Monitoring disabled.")
-        return 0
+def next_time():
+    stamp = monitoring.next_check()
+    if stamp is None or stamp < int(time.time()):
+        return None
+    try:
+        return datetime.fromtimestamp(stamp).astimezone().strftime("%Y-%m-%d %H:%M:%S %Z")
+    except (ValueError, OverflowError, OSError):
+        return None
+
+
+def notify(operation):
+    try:
+        node = socket.gethostname().split(".")[0]
+        scheduled = next_time() if operation == "enable" else None
+        notifications.send(notifications.monitor_notice(node, operation, scheduled))
+    except (OSError, ValueError, subprocess.SubprocessError):
+        if operation == "test":
+            print("  Could not submit test email.", file=sys.stderr)
+            return 1
+        print(terminal.style("  Warning: Could not send confirmation email.", "33",
+                             stream=sys.stderr), file=sys.stderr)
+    else:
+        if operation == "test":
+            print("  Test email submitted.")
+    return 0
+
+
+def status():
     data = load()
-    if operation == "enable":
-        monitoring.configure(True)
-        print("  Monitoring enabled.")
-        return 0
     enabled, active = monitoring.inspect_units()
-    print("  Timer", "enabled" if enabled else "disabled", "(active)" if active else "(inactive)")
-    print("  Last check", datetime.fromtimestamp(data["checked"]) if data["checked"] else "never")
+    timer = ("enabled" if enabled else "disabled") + (" (active)" if active else " (inactive)")
+    print(terminal.field("Timer", timer, warning=enabled != active))
+    last = "never"
+    if data["checked"]:
+        last = str(datetime.fromtimestamp(data["checked"]))
+        if "duration" in data:
+            last += f" ({data['duration']:.1f}s)"
+    print(terminal.field("Last check", last))
+    if active:
+        print(terminal.field("Next check", next_time() or "unavailable"))
+    if not data["checked"] and not data["events"]:
+        return 0
+    down = sum(item["confirmed"] for item in data["events"])
+    pending = len(data["events"]) - down
+    counts = []
+    if down:
+        counts.append(f"{down} confirmed")
+    if pending:
+        counts.append(f"{pending} pending")
+    print(terminal.field("Incidents", ", ".join(counts) or "none", warning=bool(counts)))
     for item in data["events"]:
-        status = "down" if item["confirmed"] else "pending"
+        label = "down" if item["confirmed"] else "pending"
         since = datetime.fromtimestamp(item["since"])
-        print(" ", status, title(item["key"]), "since", since, item["reason"])
+        print(" ", label, title(item["key"]), "since", since, item["reason"])
     return 0

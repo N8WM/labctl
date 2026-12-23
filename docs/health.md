@@ -16,13 +16,20 @@ For automatic checks, see [reboot recovery](recovery.md) and
 
 ## Scheduled checks
 
-Monitoring is off by default. Review your health scripts and confirm that
-mail to `root` reaches you before enabling it. Run these on the host as root.
+Monitoring is off by default. Review the guest checks first. Run these
+commands as root on the Proxmox host.
 
-```sh
-labctl monitor enable
-labctl monitor status
-```
+| Task | Command |
+| --- | --- |
+| Send one test email without changing monitoring | `labctl monitor test` |
+| Start scheduled checks | `labctl monitor enable` |
+| See the schedule and unresolved incidents | `labctl monitor status` |
+| Stop scheduled checks and keep incident history | `labctl monitor disable` |
+
+A change sends one confirmation to `root`. Repeating the same command
+sends nothing. If submission fails, the timer change still succeeds and
+you get a warning on stderr. The test command returns an error on submission
+failure. Check your inbox to verify delivery.
 
 The first round starts about ten minutes after enabling the timer or
 booting. The next round starts five minutes after the previous one ends.
@@ -48,8 +55,10 @@ already running, wait for it to finish before starting maintenance.
   either an outage or a recovery. Manual and maintenance checks have
   independent results and never change scheduled alert state.
 
-`labctl monitor status` shows the timer, last completed check time and
-pending or confirmed failures. For missed rounds or mail errors, inspect
+Status shows the last completed check, its duration when recorded, the
+next time systemd reports and separate counts for pending and confirmed
+failures. An unavailable schedule is never estimated. For missed rounds or
+mail errors, inspect
 `journalctl -u labctl-monitor.service`. Use `labctl monitor disable` before
 planned work outside Labctl. This stops the timer and keeps outage state
 for the next enable. See [installation and removal](install.md#scheduled-monitoring)

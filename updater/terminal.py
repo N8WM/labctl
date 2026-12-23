@@ -5,14 +5,15 @@ import sys
 import textwrap
 
 
-def color_enabled():
-    return (sys.stdout.isatty() and not os.environ.get("NO_COLOR")
+def color_enabled(stream=None):
+    stream = sys.stdout if stream is None else stream
+    return (stream.isatty() and not os.environ.get("NO_COLOR")
             and os.environ.get("TERM", "").lower() not in ("", "dumb"))
 
 
-def style(text, code):
+def style(text, code, *, stream=None):
     # Measure and wrap plain text first so ANSI escapes never affect alignment.
-    return f"\033[{code}m{text}\033[0m" if color_enabled() else text
+    return f"\033[{code}m{text}\033[0m" if color_enabled(stream) else text
 
 
 def width():

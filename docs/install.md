@@ -200,7 +200,7 @@ files. Inspect `dpkg --audit` if package installation was interrupted.
 `labctl monitor enable` installs `labctl-monitor.timer` and
 `labctl-monitor.service` under `/etc/systemd/system/` and enables the
 timer through `timers.target.wants/`. The service runs the current release.
-[Scheduled checks](health.md#scheduled-checks) store the last check time
+[Scheduled checks](health.md#scheduled-checks) store the last check time, duration
 and unresolved incidents in `/var/lib/labctl-monitor.json` (mode 0600).
 This is generated state. Editing it prevents further checks until reviewed.
 No guest files, mail configuration or packages are added.

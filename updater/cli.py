@@ -134,7 +134,7 @@ labctl update selects the host and all eligible guests by default.""")
     filters.add_argument("--priority", choices=(*findings.LEVELS, "unclassified"),
                          help="filter by highest recorded finding priority")
     monitor = add("monitor", "Manage scheduled health checks", machine=False)
-    monitor.add_argument("operation", choices=("status", "enable", "disable"))
+    monitor.add_argument("operation", choices=("status", "enable", "disable", "test"))
     tools = add("self", "Manage Labctl releases independently of maintenance", machine=False)
     modes = tools.add_subparsers(dest="operation", required=True)
     modes.add_parser("check", help="check for a newer published release now", allow_abbrev=False)
