@@ -33,7 +33,7 @@ failure. Check your inbox to verify delivery.
 
 The first round starts about ten minutes after enabling the timer or
 booting. The next round starts five minutes after the previous one ends.
-Each round checks the host and up to four targets at a time, using the
+By default, each round checks up to four targets at a time including the host, using the
 existing health probes without update preflights or immediate retries.
 The service has a ten-minute timeout. A busy maintenance lock, unfinished
 maintenance session or startup check skips the round. If a check is
@@ -100,7 +100,7 @@ preflight. A guest's own health script may still call its own checks.
 Both commands check eligible targets once. A `basic` result or a skipped
 target does not by itself cause a nonzero exit. Inspect individual results
 when a full check is required.
-Up to four targets run concurrently. The dashboard count advances once
+By default, up to four targets run concurrently. See [concurrency](configuration.md#concurrency). The dashboard count advances once
 per completed target, including failures. Skipped targets stay in the final
 table but do not count toward progress. Results retain inventory order.
 JSON and redirected output omit progress.
@@ -218,7 +218,7 @@ and successful service checks. A new script cannot authorize a reboot.
 ## Post-update health
 
 Host-only, single guest and batch updates check service health
-after reboot decisions. The HEALTH dashboard runs up to four checks at
+after reboot decisions. By default, the HEALTH dashboard runs up to four checks at
 once under the maintenance lock. It reuses the health scripts and skips
 updater preflight. Guest identity and running state are checked against
 one fresh Proxmox inventory snapshot per round before connecting.

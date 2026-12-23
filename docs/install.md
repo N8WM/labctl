@@ -237,6 +237,7 @@ stay in place.
 | Retained location, when present | Contents |
 | --- | --- |
 | `/etc/labctl` | Inventory, guest captures and local Git history |
+| `/etc/labctl/config.toml` | Optional [concurrency settings](configuration.md#concurrency) |
 | `/etc/labctl/footprint.toml` | Optional [site capture rules](capture.md#site-capture-rules) |
 | `/var/log/homelab-updater` | Maintenance logs and boot reports |
 | `/var/cache/labctl` | Release check cache |

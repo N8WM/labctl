@@ -80,7 +80,7 @@ def plan():
     records = ownership.load(site.BASE)
     p.ledger = (site.BASE/ownership.LEDGER).exists()
     ownership.safe_parent(site.RELEASES/"entry")
-    for path, reason in ((site.CONFIG.parent, "inventory and guest captures"),
+    for path, reason in ((site.CONFIG.parent, "settings, inventory and guest captures"),
                          (single.LOG_DIR, "history and logs"), (notices.CACHE, "update cache")):
         if os.path.lexists(path):
             p.keep[path] = reason

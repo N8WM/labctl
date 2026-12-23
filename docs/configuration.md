@@ -4,6 +4,9 @@ The inventory tells Labctl which guests to manage, how to reach them and
 in what order to update them. Each guest supplies its own update script.
 The Proxmox host is always implicit.
 
+[Concurrency](#concurrency) controls how much work can run at once.
+[Update order](#update-order) keeps dependent upgrades apart.
+
 ## Choose a transport
 
 As root on the host, edit `/etc/labctl/inventory.toml`. Copy **one** entry
@@ -62,6 +65,7 @@ table. Start the next guest with a new `[[guest]]`.
 | `integrity` | `"warn"` | Untracked code defaults confirmation to no. `"strict"` blocks it. |
 | `fresh_preview` | `false` | Use cached APT estimates unless you [enroll the wrapper and helpers](guest-apt.md). |
 | `reboot` | Omitted | Opt in with `"serial"` or `"parallel"`. [Health checks are required](#configure-reboot-order). |
+| `update_after` | `[]` | [Update prerequisites](#update-order) among eligible guests in the batch |
 | `reboot_after` | `[]` | Guest names to wait for when also selected, e.g. `["storage"]` |
 | `[guest.files]` | Empty | Quoted paths relative to `/usr/local/libexec/labctl/` mapped to 64 lowercase hexadecimal SHA-256 digits. [Generate the table](#review-guest-files). |
 
@@ -220,11 +224,63 @@ To require full coverage, set `integrity = "strict"` above the table.
 For `fresh_preview = true`, review `update`, `lib/guest_prepare.py` and
 `lib/apt_probe.py` before [enrollment](guest-apt.md). Helpers run before approval.
 
+## Concurrency
+
+Labctl can update two guests at once by default. If guests share slow
+storage, bandwidth or a service that cannot tolerate concurrent maintenance,
+lower the limit. Before your first parallel run, check whether any wrappers
+rely on inventory order or write to the same backup location.
+
+Create `/etc/labctl/config.toml` only to override a default. For example,
+set just `updates = 1` under `[concurrency]` to run upgrades one at a time.
+The complete defaults are
+
+```toml
+[concurrency]
+updates = 2
+preparation = 4
+health = 4
+reboots = 2
+```
+
+Each value is an integer from 1 to 16. Omitted keys retain their defaults.
+Changes take effect on the next invocation. Unknown keys and invalid
+values are rejected. The installer never generates this file. Uninstall
+and rollback leave it in place.
+
+- `updates` limits guest jobs from preflight through final observations.
+  The Proxmox host always runs alone before guest updates.
+- `preparation` limits guest file review and package previews, including
+  fresh APT refreshes. Set this to 1 too if refreshes need to run alone.
+- `health` limits concurrent health and standalone preflight probes.
+- `reboots` caps groups of guests explicitly configured for parallel
+  reboot. Serial guests still reboot alone.
+
+## Update order
+
+To update `storage` before `web` when both are eligible, add this line to
+the `web` entry in `inventory.toml`, above any `[guest.files]` table.
+
+```toml
+update_after = ["storage"]
+```
+
+Labctl only waits for prerequisites approved in the same batch. It never
+adds or starts another guest. A failed prerequisite blocks its dependents,
+including indirect ones. Other ready guests can continue. Unknown names,
+duplicates and cycles are rejected.
+
+The prerequisite must finish its update successfully. This does not wait
+for post-update health or reboot recovery. Preparation can still overlap.
+[Reboot order](#configure-reboot-order) is independent. If rolling back
+to a release without `update_after`, restore a compatible inventory first.
+
 ## Configure reboot order
 
 A guest needs a working [health script](health.md#guest-health) and
 explicit reboot settings to join [reboot review](recovery.md#optional-reboot-review).
-Use `"serial"` to reboot alone or `"parallel"` for groups of up to two.
+Use `"serial"` to reboot alone or `"parallel"` for groups of up to two by default.
+See [concurrency](#concurrency) to change that limit.
 For example, add these settings to `web` if it depends on `storage`.
 
 ```toml

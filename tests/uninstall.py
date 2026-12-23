@@ -194,6 +194,8 @@ class Removal(unittest.TestCase):
         first = self.install()
         second = self.install("b")
         i.CONFIG.write_text("private inventory")
+        settings = i.CONFIG.parent/"config.toml"
+        settings.write_text("[concurrency]\nupdates = 1\n")
         for path in (i.CONFIG.parent/"guests", u.single.LOG_DIR, u.notices.CACHE):
             path.mkdir()
             (path/"private").touch()
@@ -215,6 +217,8 @@ class Removal(unittest.TestCase):
         for path in (i.CONFIG.parent/"guests", u.single.LOG_DIR, u.notices.CACHE):
             self.assertTrue((path/"private").exists())
         self.assertNotIn("private inventory",self.out.getvalue())
+        self.assertIn("settings, inventory and guest captures",self.out.getvalue())
+        self.assertEqual(settings.read_text(), "[concurrency]\nupdates = 1\n")
         self.assertIn(str(u.single.LOG_DIR), self.out.getvalue())
         self.assertEqual(self.invoke(),0)
         self.install()

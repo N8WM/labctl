@@ -218,6 +218,13 @@ class Reboots(unittest.TestCase):
         self.assertNotIn("gamma", send.call_args.args[0].get_body(("plain",)).get_content())
         self.assertIn("Could not submit", err.getvalue())
 
+    def test_configured_limits_keep_serial_guests_alone(self):
+        for count, expected in ((1,[1,1,1,1]), (3,[2,1,1])):
+            with patch.object(rb.settings, "limits", return_value=rb.settings.Limits(reboots=count)):
+                self.assertEqual([len(w) for w in rb.waves(self.targets)], expected)
+        with patch.object(rb.settings, "limits", return_value=rb.settings.Limits(reboots=3)):
+            self.assertEqual([len(w) for w in rb.waves(self.targets[:2]+self.targets[3:])], [3])
+
     def test_parallel_group_and_isolated_failure(self):
         gate=threading.Barrier(2,timeout=3)
         calls=[]

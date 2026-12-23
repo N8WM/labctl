@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from . import (apt_preview, confirmation, dashboard, execution, footprint, host, inventory,
+from . import (apt_preview, confirmation, dashboard, execution, footprint, host, inventory, settings,
                jobs, planner, review, transports, trust)
 
 
@@ -114,7 +114,7 @@ def review_batch(plan, guests, *, combined=False):
     with execution.exclusive(jobs.LOCK), dashboard.Dashboard(plan, "PREPARING") as board:
         if combined:
             estimate, versions = board.prepare("host", host.prepare)
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        with ThreadPoolExecutor(max_workers=settings.limits().preparation) as pool:
             prepared = list(pool.map(collect, selected))
     board.record_preparation(plan)
 
@@ -139,6 +139,9 @@ def review_batch(plan, guests, *, combined=False):
     scope = f"{count} guest{'s' if count != 1 else ''}"
     if combined:
         scope = f"host and {scope}" if count else "host only"
+    limit = min(settings.limits().updates, count)
+    if limit > 1:
+        scope += f", up to {limit} at once"
     question = f"Proceed with batch ({scope})?"
     if not confirmation.confirm(question, default_yes=False, details=details):
         return []

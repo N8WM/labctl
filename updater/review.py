@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import json
 
-from . import capture_policy, dashboard, discovery, footprint, guest_discovery, planner
+from . import capture_policy, dashboard, discovery, footprint, guest_discovery, planner, settings
 
 
 @dataclass(frozen=True)
@@ -71,7 +71,7 @@ def gate(plan, selected):
             board.set(guest.name, "ready" if result.snapshot else "failed")
             return result
 
-        with ThreadPoolExecutor(max_workers=2) as pool:
+        with ThreadPoolExecutor(max_workers=settings.limits().preparation) as pool:
             results = dict(zip((g.name for g in selected), pool.map(check, selected)))
     for name, result in results.items():
         display(name, result)
