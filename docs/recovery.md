@@ -81,7 +81,7 @@ An expected guest which is stopped counts as missing. Nothing starts,
 reboots, repairs or updates guests. A VM migration, identity mismatch or
 unavailable configuration can prevent verification.
 
-Up to four probes run at once. The [shared retry policy](health.md#automatic-health-retries)
+Up to four probes run at once by [default](configuration.md#concurrency). The [shared retry policy](health.md#automatic-health-retries)
 schedules unfinished guests after 5, 10, 20,
 then 30 seconds between attempts. Each attempt has 75 seconds, bounded by
 a shared five-minute window. Completed guests leave the queue. History

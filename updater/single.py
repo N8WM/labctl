@@ -3,11 +3,12 @@ from contextlib import contextmanager, ExitStack
 import os
 from pathlib import Path
 import signal
+from threading import Event
 import subprocess
 import sys
 import uuid
 
-from . import review, host, host_reboot, postupdate, confirmation, preparation, execution, jobs, planner, retention, dashboard, reboots
+from . import settings, review, host, host_reboot, postupdate, confirmation, preparation, execution, jobs, planner, retention, dashboard, reboots
 from .guest_job import GuestJob
 
 LOG_DIR = Path("/var/log/homelab-updater")
@@ -68,6 +69,7 @@ def run_targets(guests, names, *, on_confirm=None):
         raise ValueError("Expected distinct guest names or guests")
     if len(names) == 1 and names != ["guests"]:
         return run(guests, names[0], on_confirm=on_confirm)
+    settings.limits()  # Validate before any combined host preparation.
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         raise ValueError("Batch maintenance requires an interactive terminal")
     plan = planner.plan(guests, names)
@@ -135,14 +137,20 @@ def execute(plan, approved, *, on_confirm, batch):
 
         def job(guest, output):
             return tasks[guest.name if guest else "host"].run(guest, output)
+        halt = Event()
         def stopped():
-            return bool(stop) or any(not t.logging_ok or (batch and t.record.warning) or not t.connected for t in tasks.values())
+            return halt.is_set() or bool(stop) or any(not t.logging_ok or (batch and t.record.warning) or not t.connected for t in tasks.values())
+        for guest in guests:
+            tasks[guest.name].halt_queue = halt.set
+            tasks[guest.name].stop_dispatch = stopped
         with dashboard.updates(plan, tasks, stop):
             try:
                 report = execution.batch(plan, guests, lock_path=jobs.LOCK, job=job,
                                          emit=lambda name,data: tasks[name].emit(data),
                                          stop_requested=stopped, resources=planner.resources,
-                                         finished=lambda row: tasks[row["name"]].finish(row))
+                                         finished=lambda row: tasks[row["name"]].finish(row),
+                                         workers=settings.limits().updates if batch else 1,
+                                         halt_event=halt)
             except execution.LockBusy:
                 for task in tasks.values():
                     task.finish(dict(status="busy",exit_code=75))

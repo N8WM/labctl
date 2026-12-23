@@ -2,6 +2,7 @@
 from dataclasses import replace
 from pathlib import Path
 import socket
+from threading import Barrier
 import subprocess
 import sys
 import tempfile
@@ -10,7 +11,7 @@ from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from updater import execution, inventory, planner
+from updater import execution, inventory, planner, settings
 
 NODE = socket.gethostname().split(".")[0]
 VM = inventory.Guest("sandbox", 901, "ssh", "operator", "192.0.2.1")
@@ -34,12 +35,12 @@ class BatchTests(unittest.TestCase):
         self.output = []
         self.stop = False
 
-    def simulate(self, targets=("guests",), refresh=None):
+    def simulate(self, targets=("guests",), refresh=None, workers=1):
         with patch.object(planner, "resources", return_value=self.rows):
             plan = planner.plan(self.guests, list(targets))
         return execution.batch(plan, self.guests, lock_path=self.lock, job=self.job,
             emit=lambda name,data:self.output.append((name,data)),
-            stop_requested=lambda:self.stop, resources=refresh or (lambda:self.rows))
+            stop_requested=lambda:self.stop, workers=workers, resources=refresh or (lambda:self.rows))
 
     def test_power_not_autostart(self):
         for onboot in (0,1):
@@ -95,6 +96,52 @@ class BatchTests(unittest.TestCase):
         r=self.simulate()
         self.assertEqual(self.output,[(VM.name,b"finished")])
         self.assertEqual([i["status"] for i in r["items"]],["succeeded","not_started","not_started"])
+
+    def test_parallel_cancellation_drains_both_workers(self):
+        barrier = Barrier(2, timeout=5)
+        def work(g, emit):
+            barrier.wait()
+            self.stop = True
+            emit(b"complete")
+            return 0
+        self.job.side_effect = work
+        report = self.simulate(workers=2)
+        self.assertEqual([i["status"] for i in report["items"]],
+                         ["succeeded", "succeeded", "not_started"])
+        self.assertCountEqual(self.output, [(VM.name,b"complete"),(CT.name,b"complete")])
+
+    def test_dependency_chain_and_validation(self):
+        for names in ([CT.name, CT.name], [VM.name], ["missing"], "name"):
+            with self.assertRaises(ValueError):
+                inventory.validate([replace(VM, update_after=names), CT])
+        self.guests = inventory.validate([replace(VM, update_after=[CT.name]),
+                                         replace(CT, update_after=[QGA.name]), QGA])
+        self.assertTrue(self.simulate(workers=3)["ok"])
+        self.assertEqual([c.args[0].name for c in self.job.call_args_list],
+                         [QGA.name, CT.name, VM.name])
+        self.job.return_value = 7
+        self.job.reset_mock()
+        report = self.simulate(workers=2)
+        self.job.assert_called_once()
+        self.assertEqual([i["status"] for i in report["items"]], ["blocked","blocked","failed"])
+
+    def test_optional_limits(self):
+        with patch.object(settings.paths, "SITE", self.lock.parent):
+            settings.limits.cache_clear()
+            self.addCleanup(settings.limits.cache_clear)
+            config = self.lock.parent/"config.toml"
+            self.assertEqual(settings.limits(), settings.Limits(2,4,4,2))
+            self.assertFalse(config.exists())
+            config.write_text("[concurrency]\nupdates = 1\nhealth = 3")
+            self.assertEqual(settings.limits().updates, 2)
+            settings.limits.cache_clear()
+            self.assertEqual(settings.limits(), settings.Limits(1,4,3,2))
+            for bad in ("updates=0","updates=true","updates=1.5","health=17",
+                        "typo=1","reboots=-1","[extra]","broken"):
+                settings.limits.cache_clear()
+                config.write_text("[concurrency]\n"+bad)
+                with self.assertRaises(ValueError):
+                    settings.limits()
 
     def test_exclusive(self):
         with execution.exclusive(self.lock):

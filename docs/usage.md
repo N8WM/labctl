@@ -107,7 +107,7 @@ interruptions. A tilde indicates an estimate, + marks new packages and ? means
 unavailable. Application work can still run when APT shows zero. At the prompt,
 enter d for actions and package details without repeating preparation or
 authorizing anything. The batch runner asks once
-with [y/N] before any upgrade. Yes covers all eligible guests in order.
+with [y/N] before any upgrade. Yes covers all displayed eligible guests.
 Enter declines the entire batch. There are no per-guest prompts, even when
 only one guest remains eligible. Empty batches do not prompt.
 
@@ -138,16 +138,20 @@ replace guests with exact service names separated by spaces. For example,
 
 **Real maintenance** uses `labctl update storage worker` for that
 pair or `labctl update guests` for all eligible guests. Enrolled
-guests can refresh indexes before approval. Up to two guests prepare at once.
+guests can refresh indexes before approval. Up to four guests prepare at once by default.
 Stopped and disabled guests stay excluded even if they start later. Resolve
 blocked or unknown targets before trying again.
 
 One [y/N] covers the displayed selection. After approval the runner takes the
-maintenance lock and updates one guest at a time in inventory order. Each guest
+maintenance lock. By default, up to two guest updates run at once. The
+runner picks ready guests in inventory order as slots open. Configure
+[concurrency](configuration.md#concurrency) and
+[update prerequisites](configuration.md#update-order) before running
+wrappers that need a particular order. Each guest
 gets a fresh identity and eligibility check before dispatch. A changed target
-cannot be silently substituted. A confirmed failure allows later jobs to run
+cannot be silently substituted. A confirmed failure blocks dependent jobs, allows unrelated jobs to run
 and makes the batch exit nonzero. An uncertain outcome stops further launches.
-Ctrl+C during an upgrade lets that job finish and leaves the rest unstarted.
+Ctrl+C lets running upgrades finish and prevents further dispatches.
 No automatic retry, resume or reboot. Inspect history before starting a new run.
 
 The [session controls](#single-guest-maintenance) apply to both modes.
@@ -203,13 +207,13 @@ An open managed session takes precedence. Rejoining never expands it.
    Resolve blocked, mismatched or unavailable targets before proceeding.
    If all guests are parked the approval covers only the host.
 2. Under the maintenance lock, audit the host, refresh its indexes and
-   simulate its guarded upgrade. Prepare up to two guests at once. Failed
+   simulate its guarded upgrade. Prepare up to four guests at once by default. Failed
    required previews cancel the batch. The lock is released for review.
 3. Check the host and guest impacts and APT estimates. Application work may
    still run with zero packages. Enter d for details from the same preview.
    One [y/N] covers all displayed work. Enter declines.
 4. Reacquire the shared lock. Revalidate the host package plan, run the
-   existing host job, then run guests sequentially in inventory order.
+   existing host job, then run the [guest batch](#guest-batches).
    Each target retains its own log and outcome under the same batch_id.
    Use `labctl history --json` to correlate them.
 
@@ -320,7 +324,7 @@ On Proxmox, use `labctl plan --packages`
 for the fleet or append names such as `gateway app`. Add --json for
 structured results. Plain plan stays fast and local to Proxmox.
 
-This opt-in preview contacts at most two eligible targets concurrently. It
+This opt-in preview contacts up to four eligible targets concurrently by default. It
 runs apt-get --simulate against existing indexes, without refreshing lists,
 downloading archives, running guest wrappers or requesting sudo. The host
 uses dist-upgrade with removals forbidden. Guests use upgrade with new

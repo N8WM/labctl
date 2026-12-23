@@ -26,6 +26,7 @@ class Guest:
     integrity: str = "warn"
     # Preserve the executable requirement for commands declared in v1.1.
     legacy_commands: tuple = field(default=(), repr=False)
+    update_after: list[str] = field(default_factory=list)
 
     def pins(self):
         prefix = footprint.load().code_root + "/"
@@ -96,14 +97,16 @@ def validate(guests):
     for g in guests:
         if g.reboot not in ("", "serial", "parallel"):
             raise ValueError(f"{g.name}: invalid reboot setting")
-        after = g.reboot_after
-        if (not isinstance(after, list) or not all(isinstance(n, str) and n in names for n in after)
-                or len(after) != len(set(after))):
-            raise ValueError(f"{g.name}: expected unique inventory names in reboot_after")
-    try:
-        TopologicalSorter({g.name: g.reboot_after for g in guests}).prepare()
-    except CycleError as exc:
-        raise ValueError("Circular reboot_after settings") from exc
+        for key in ("reboot_after", "update_after"):
+            after = getattr(g, key)
+            if (not isinstance(after, list) or not all(isinstance(n, str) and n in names for n in after)
+                    or len(after) != len(set(after))):
+                raise ValueError(f"{g.name}: expected unique inventory names in {key}")
+    for key in ("reboot_after", "update_after"):
+        try:
+            TopologicalSorter({g.name: getattr(g, key) for g in guests}).prepare()
+        except CycleError as exc:
+            raise ValueError(f"Circular {key} settings") from exc
     return guests
 
 

@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 
-from . import findings, history, jobs, pending, planner, terminal
+from . import execution, findings, history, jobs, pending, planner, terminal
 
 
 class MaintenanceJob:
@@ -57,7 +57,14 @@ class MaintenanceJob:
         try:
             if self.stop or not self.connected or not self.logging_ok:
                 return 1
-            return self.perform(output)
+            code = self.perform(output)
+            if self.guest is not None and execution.uncertain(self.guest, code):
+                self.halt_queue()
+            return code
+        except Exception:
+            if self.guest is not None:
+                self.halt_queue()
+            raise
         finally:
             self.board.set(self.target.name, "verifying")
             after = pending.observe(target, self.node)
@@ -104,6 +111,8 @@ class GuestJob(MaintenanceJob):
                          node, base, batch_id, stack, stop)
         self.receipt = item.receipt
         self.snapshot = item.snapshot
+        self.halt_queue = lambda: None
+        self.stop_dispatch = lambda: bool(self.stop)
 
     def perform(self, output):
         self.record.save("preflight")
@@ -116,12 +125,14 @@ class GuestJob(MaintenanceJob):
             current = planner.decision(self.guest, planner.resources(), self.node)
         except (ValueError, OSError, subprocess.SubprocessError):
             current = "unknown"
+        if current == "unknown":
+            self.halt_queue()
         self.record.save("eligibility", observed=current)
         if current != "planned" or self.stop or not self.logging_ok or not self.connected or (self.batch and self.record.warning):
             output(b"Final eligibility or session check failed. No upgrade started.\n")
             return 1
         self.record.save("dispatch")
-        if (self.batch and self.record.warning) or self.stop:
+        if (self.batch and self.record.warning) or self.stop_dispatch():
             return 1
         self.dispatched = True
         self.board.set(self.target.name, "updating")

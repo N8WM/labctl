@@ -8,6 +8,8 @@ import signal
 import socket
 import sys
 import tempfile
+from threading import Barrier, Event
+from dataclasses import replace
 import unittest
 from unittest.mock import patch
 
@@ -24,6 +26,7 @@ class GuestBatch(unittest.TestCase):
         stack = ExitStack()
         self.addCleanup(stack.close)
         self.use = use = stack.enter_context
+        self.limits = use(patch.object(single.settings, "limits", return_value=single.settings.Limits(updates=1)))
         work = Path(use(tempfile.TemporaryDirectory()))
         self.logs = work/"runs"
         use(patch.object(single, "LOG_DIR", self.logs))
@@ -450,6 +453,86 @@ class GuestBatch(unittest.TestCase):
         self.assertEqual(self.observe.call_count,6)
         self.assertIn(b"parked",self.output.buffer.getvalue())
         self.assertNotIn(b"output-only-",self.output.buffer.getvalue())
+
+    def test_parallel_batch(self):
+        self.limits.return_value = single.settings.Limits()
+        self.combined()
+        pair = Barrier(2, timeout=5)
+        third = Event()
+        def work(g, emit, **kwargs):
+            self.assertTrue(self.stream.called)
+            emit(f"line-{g.name}\n".encode())
+            if g.name == "three":
+                third.set()
+            else:
+                pair.wait()
+                if g.name == "one":
+                    self.assertTrue(third.wait(5))
+            return 17 if g.name == "two" else 0
+        self.upgrade.side_effect = work
+        self.assertNotEqual(self.invoke(), 0)
+        self.answer.assert_called_once()
+        self.assertIn("up to 2 at once", self.answer.call_args.args[0])
+        rows = self.records()
+        for name in ("one", "two", "three"):
+            row = rows[name]
+            self.assertEqual(row["exit_code"], 17 if name == "two" else 0)
+            path = self.logs/(row["run_id"]+".run")/name/"output.log"
+            self.assertEqual([x for x in path.read_text().splitlines() if x.startswith("line-")],
+                             ["line-"+name])
+        self.assertIn(b"exit 17", self.output.buffer.getvalue())
+
+    def test_parallel_lost_ack_drains_running_job(self):
+        self.limits.return_value = single.settings.Limits()
+        pair = Barrier(2, timeout=5)
+        finished = Event()
+        original = single.GuestJob.finish
+        def finish(task, row):
+            original(task, row)
+            if row["name"] == "two":
+                finished.set()
+        def work(g, emit, **kwargs):
+            pair.wait()
+            if g.name == "two":
+                return 255
+            self.assertTrue(finished.wait(5))
+            return 0
+        self.upgrade.side_effect = work
+        with patch.object(single.GuestJob, "finish", finish):
+            self.assertNotEqual(self.invoke("guests"), 0)
+        rows = self.records()
+        self.assertEqual([rows[n]["status"] for n in ("one","two","three")],
+                         ["succeeded","unknown","not_started"])
+
+    def test_uncertainty_during_peer_preflight(self):
+        self.limits.return_value = single.settings.Limits()
+        pair = Barrier(2, timeout=5)
+        halted = Event()
+        original = single.GuestJob.finish
+        def finish(task, row):
+            original(task, row)
+            if row["status"] == "unknown":
+                halted.set()
+        def check(g, *args, **kwargs):
+            pair.wait()
+            if g.name == "one":
+                self.assertTrue(halted.wait(5))
+            return 0
+        self.verify.side_effect = check
+        self.upgrade.return_value = 255
+        with patch.object(single.GuestJob, "finish", finish):
+            self.assertNotEqual(self.invoke("guests"), 0)
+        self.upgrade.assert_called_once()
+        self.assertEqual(self.upgrade.call_args.args[0].name, "two")
+
+    def test_dependencies_do_not_expand_selection(self):
+        self.limits.return_value = single.settings.Limits()
+        self.guests[0] = replace(self.guests[0], update_after=["two"])
+        self.guests[2] = replace(self.guests[2], update_after=["parked"])
+        self.upgrade.side_effect = lambda g,*a,**kw: 1 if g.name == "two" else 0
+        self.assertNotEqual(self.invoke("guests"), 0)
+        self.assertCountEqual([c.args[0].name for c in self.upgrade.call_args_list], ["two","three"])
+        self.assertEqual(self.records()["one"]["status"], "blocked")
 
     def test_selection_order_and_binding(self):
         self.assertEqual(self.invoke("three","two"),0)

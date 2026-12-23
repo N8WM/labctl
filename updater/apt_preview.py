@@ -5,7 +5,7 @@ from pathlib import Path
 import re
 import subprocess
 
-from . import transports
+from . import transports, settings
 from .apt_probe import LIMIT
 
 
@@ -53,7 +53,7 @@ def apply(report, guests):
     items = [item for item in report["items"] if item["status"] == "planned"]
     targets = [None if item["name"] == "host" else by_name[item["name"]] for item in items]
     report["apt_source"] = "cached_indexes"
-    with ThreadPoolExecutor(max_workers=2) as pool:
+    with ThreadPoolExecutor(max_workers=settings.limits().preparation) as pool:
         for item, result in zip(items, pool.map(lambda guest: probe(guest, source), targets)):
             item["apt"] = result
     verified = [item["apt"] for item in items if "error" not in item["apt"]]

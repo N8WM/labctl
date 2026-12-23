@@ -278,7 +278,7 @@ class BatchPreview(unittest.TestCase):
         self.answer.assert_not_called()
         self.assertIn("Failed or unverified",self.out.getvalue())
 
-    def test_two_workers_and_release_before_prompt(self):
+    def test_concurrent_workers_and_release_before_prompt(self):
         gate = threading.Barrier(2,timeout=5)
         def estimate(g,node,snapshot):
             gate.wait()
@@ -290,7 +290,7 @@ class BatchPreview(unittest.TestCase):
         with patch.object(preparation,"_estimate",side_effect=estimate), patch.object(
                 preparation,"ThreadPoolExecutor",wraps=preparation.ThreadPoolExecutor) as pool:
             self.assertEqual([r.guest for r in self.review()],self.guests)
-            pool.assert_called_once_with(max_workers=2)
+            pool.assert_called_once_with(max_workers=4)
 
 
 class Routing(unittest.TestCase):

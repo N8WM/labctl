@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import subprocess
 import sys
 
-from . import backoff, execution, findings, inventory, jobs, notifications, pending, pending_probe, planner, reboot_review, recovery, terminal, transports
+from . import backoff, execution, findings, inventory, jobs, notifications, pending, pending_probe, planner, reboot_review, recovery, terminal, transports, settings
 
 
 @dataclass(frozen=True)
@@ -170,7 +170,12 @@ def waves(targets):
                  if not remaining.keys() & set(t.job.guest.reboot_after)]
         if not ready:
             raise ValueError("Circular reboot order")
-        size = 2 if len(ready) > 1 and all(t.profile.get("parallel") for t in ready[:2]) else 1
+        size = 1
+        if ready[0].profile.get("parallel"):
+            for target in ready[1:settings.limits().reboots]:
+                if not target.profile.get("parallel"):
+                    break
+                size += 1
         group = ready[:size]
         for target in group:
             del remaining[target.choice.name]
@@ -208,7 +213,7 @@ def notify_failures(targets):
 
 def _execute(targets, stop):
     failed = set()
-    with execution.exclusive(jobs.LOCK), ThreadPoolExecutor(max_workers=2) as pool:
+    with execution.exclusive(jobs.LOCK), ThreadPoolExecutor(max_workers=settings.limits().reboots) as pool:
         for group in waves(targets):
             if stop:
                 print("Reboot queue cancelled.")

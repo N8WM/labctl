@@ -1,4 +1,6 @@
-"""Sequential scheduling with per-target identity and completion checks."""
+"""Bounded scheduling with per-target identity and completion checks."""
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from threading import Event
 from contextlib import contextmanager
 from copy import deepcopy
 import fcntl
@@ -80,6 +82,11 @@ def stream(argv, emit, timeout):
                     pass
 
 
+def uncertain(guest, code):
+    return (type(code) is not int or not 0 <= code <= 255 or
+            (guest is not None and guest.transport == "ssh" and code == 255))
+
+
 def attempt(row, guest, node, job, emit, stop_requested, resources):
     """Resolve one planned target. Leave scheduling and persistence to the caller."""
     if row["name"] != "host":
@@ -104,15 +111,14 @@ def attempt(row, guest, node, job, emit, stop_requested, resources):
     except (OSError, subprocess.SubprocessError):
         code = None
     row["duration_seconds"] = round(time.monotonic() - started, 3)
-    if type(code) is not int or not 0 <= code <= 255 or (
-            guest and guest.transport == "ssh" and code == 255):
+    if uncertain(guest, code):
         row.update(status="unknown", exit_code=None)
     else:
         row.update(status="failed" if code else "succeeded", exit_code=code)
 
 
-def batch(plan, guests, *, lock_path, job, emit, stop_requested, resources, finished=None):
-    """Run approved targets in order. Callers provide the job and status readers.
+def batch(plan, guests, *, lock_path, job, emit, stop_requested, resources, finished=None, workers=1, halt_event=None):
+    """Run the host alone, then ready guests in inventory priority order. Callers provide the job and status readers.
 
     job(guest_or_None, emit_bytes) returns a confirmed exit code or None if
     completion could not be verified. Never dispatch a previously skipped guest.
@@ -126,21 +132,69 @@ def batch(plan, guests, *, lock_path, job, emit, stop_requested, resources, fini
     items = report["items"]
     if len({row["name"] for row in items}) != len(items):
         raise ValueError("Duplicate targets")
-    halt = bool(plan["error"])
-    with exclusive(lock_path):
-        for row in items:
-            if row["status"] != "planned":
-                continue
-            if halt or stop_requested():
-                row["status"] = "not_started"
-            else:
-                attempt(row, by_name.get(row["name"]), plan["node"], job, emit,
-                        stop_requested, resources)
-            if finished:
-                finished(row)
-            if row["status"] in ("unknown", "not_started") or (
-                    row["name"] == "host" and row["status"] != "succeeded"):
-                halt = True
+    halt = halt_event if halt_event is not None else Event()
+    if plan["error"]:
+        halt.set()
+    pending = {r["name"]: r for r in items if r["status"] == "planned"}
+    selected = set(pending)
+    completed = {}
+    active = {}
+
+    def stopped():
+        return halt.is_set() or stop_requested()
+
+    def perform(row):
+        try:
+            attempt(row, by_name.get(row["name"]), plan["node"], job, emit,
+                    stopped, resources)
+        except Exception:
+            halt.set()
+            raise
+        if row["status"] in ("unknown", "not_started") or (
+                row["name"] == "host" and row["status"] != "succeeded"):
+            halt.set()
+
+    def finish(row):
+        if finished:
+            finished(row)
+        completed[row["name"]] = row["status"]
+
+    with exclusive(lock_path), ThreadPoolExecutor(max_workers=workers) as pool:
+        if "host" in pending and not stopped():
+            primary = pending.pop("host")
+            perform(primary)
+            finish(primary)
+        while pending or active:
+            before = len(pending)
+            if not stopped():
+                for name, row in list(pending.items()):
+                    if len(active) >= workers or stopped():
+                        break
+                    guest = by_name.get(name)
+                    needs = selected.intersection(guest.update_after) if guest else set()
+                    if not needs.issubset(completed):
+                        continue
+                    del pending[name]
+                    if any(completed[n] != "succeeded" for n in needs):
+                        row["status"] = "blocked"
+                        finish(row)
+                    elif workers == 1:
+                        perform(row)
+                        finish(row)
+                    else:
+                        active[pool.submit(perform, row)] = row
+            if active:
+                done, _ = wait(active, return_when=FIRST_COMPLETED)
+                for future in done:
+                    future.result()
+                    finish(active.pop(future))
+            elif stopped():
+                break
+            elif pending and len(pending) == before:
+                raise ValueError("Circular update order")
+        for row in pending.values():
+            row["status"] = "not_started"
+            finish(row)
     report["ok"] = not report["error"] and all(
         row["status"] in ("succeeded", "disabled", "stopped") for row in items)
     return report

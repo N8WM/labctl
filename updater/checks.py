@@ -1,7 +1,7 @@
 """Shared maintenance readiness and independent service checks."""
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import subprocess
-from . import backoff, footprint, health, transports, trust
+from . import backoff, footprint, health, transports, trust, settings
 
 # A manual probe distinguishes basic readiness. Jobs only accept exit zero.
 BASIC = 46
@@ -123,7 +123,7 @@ def apply(report, guests, *, services=False, progress=None, deadline=None):
         for row in planned:
             run(row)
         return
-    pool = ThreadPoolExecutor(max_workers=4)
+    pool = ThreadPoolExecutor(max_workers=settings.limits().health)
     try:
         for job in as_completed([pool.submit(run, row) for row in planned]):
             job.result()
