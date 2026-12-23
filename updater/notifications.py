@@ -62,6 +62,21 @@ def monitoring(node, issues):
                   "labctl monitor status", issues)
 
 
+def monitor_notice(node, operation, scheduled=None):
+    if operation == "test":
+        subject = "Monitoring email test"
+        message = "Test only. Monitoring settings and incident history are unchanged."
+    elif operation == "enable":
+        subject = "Monitoring enabled"
+        message = (f"Next scheduled check at {scheduled}."
+                   if scheduled else "Check the timer for the next scheduled run.")
+    else:
+        subject = "Monitoring disabled"
+        message = "Scheduled health alerts have stopped."
+    return render(subject, "Scheduled health", f"{node} · {message}",
+                  "labctl monitor status", ())
+
+
 def render(subject, label, summary, command, issues, error=""):
     plain = [label, summary]
     rich = ['<div style="font-family:system-ui,sans-serif;font-size:16px;line-height:1.45;max-width:36em">',

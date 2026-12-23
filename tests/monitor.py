@@ -1,6 +1,8 @@
 """Simulate scheduled rounds. Never query a host, send email or touch systemd."""
 from pathlib import Path
+import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -106,6 +108,87 @@ class Rounds(unittest.TestCase):
         self.mail.assert_called_once()
         m.process(m.load(), "node", [dict(rows[0], health_state="ready")], 1000)
         self.assertEqual(m.load()["events"][0]["key"][0], "b")
+
+    def command(self, action):
+        with patch.object(m, "os", wraps=m.os) as os_mock, patch.object(
+                sys, "stdout", io.StringIO()) as out, patch.object(sys, "stderr", io.StringIO()) as err:
+            os_mock.geteuid.return_value = 0
+            code = m.manage(action)
+        return code, out.getvalue(), err.getvalue()
+
+    def test_test_mail_is_independent(self):
+        with patch.object(m, "load") as load, patch.object(monitoring, "configure") as configure:
+            self.assertEqual(self.command("test"), (0, "  Test email submitted.\n", ""))
+            message = self.mail.call_args.args[0]
+            self.assertIn("test", message["Subject"])
+            for kind in ("plain", "html"):
+                self.assertIn("Test only", message.get_body((kind,)).get_content())
+            self.mail.side_effect = subprocess.TimeoutExpired("sendmail", 10)
+            rc, out, err = self.command("test")
+            self.assertEqual((rc, out), (1, ""))
+            self.assertIn("Could not submit", err)
+            load.assert_not_called()
+            configure.assert_not_called()
+            self.plan.assert_not_called()
+
+    def test_cli_test_is_explicit(self):
+        from updater import cli
+        opt = cli.build_parser().parse_args(["monitor", "test"])
+        self.assertEqual(opt.operation, "test")
+
+    def test_confirm_only_changes(self):
+        with patch.object(monitoring, "configure", side_effect=[True, False, True, False]), patch.object(
+                m, "next_time", return_value="tomorrow"):
+            for action in ("enable", "disable"):
+                expected = (0, f"  Monitoring {action}d.\n", "")
+                self.assertEqual(self.command(action), expected)
+                self.assertEqual(self.command(action), expected)
+        self.assertEqual(self.mail.call_count, 2)
+        enabled, disabled = [c.args[0] for c in self.mail.call_args_list]
+        self.assertIn("tomorrow", enabled.get_body(("plain",)).get_content())
+        self.assertIn("stopped", disabled.get_body(("html",)).get_content())
+
+    def test_timer_failure_and_delivery_failure(self):
+        with patch.object(monitoring, "configure", side_effect=ValueError("timer")):
+            with self.assertRaisesRegex(ValueError, "timer"):
+                self.command("disable")
+        self.mail.assert_not_called()
+        self.mail.side_effect = OSError("mail")
+        with patch.object(monitoring, "configure", return_value=True), patch.object(
+                monitoring, "next_check", return_value=None):
+            for action in ("enable", "disable"):
+                self.assertEqual(self.command(action), (0, f"  Monitoring {action}d.\n",
+                    "  Warning: Could not send confirmation email.\n"))
+
+    def test_timer_schedule(self):
+        row = {"unit": "labctl-monitor.timer", "next": 1234567890}
+        with patch.object(site, "read", return_value=json.dumps([row])):
+            self.assertEqual(monitoring.next_check(), 1234)
+        for bad in ("", "[]", "{}", "null", "bad", json.dumps([dict(row, next=2**64-1)])):
+            with patch.object(site, "read", return_value=bad):
+                self.assertIsNone(m.next_time())
+        with patch.object(site, "read", side_effect=OSError()):
+            self.assertIsNone(m.next_time())
+
+    def test_status(self):
+        with patch.object(monitoring, "inspect_units", return_value=(True, True)), patch.object(
+                monitoring, "next_check", return_value=None):
+            out = self.command("status")[1]
+            self.assertIn("never", out)
+            self.assertIn("unavailable", out)
+            self.cycle(web=False)
+            self.cycle(web=False, db=False)
+            data = m.load()
+            self.assertGreaterEqual(data["duration"], 0)
+            out = self.command("status")[1]
+            self.assertIn("1 confirmed, 1 pending", out)
+            self.assertIn(f"({data['duration']:.1f}s)", out)
+        with patch.object(monitoring, "inspect_units", return_value=(False, False)), patch.object(
+                m, "load", return_value=dict(checked=1000, events=[])):
+            out = self.command("status")[1]
+            self.assertNotIn("Next check", out)
+            self.assertNotIn("0.0s", out)
+            self.assertIn("none", out)
 
     def test_shared_email_components(self):
         n = m.notifications

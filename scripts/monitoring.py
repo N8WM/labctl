@@ -1,4 +1,5 @@
 """Optional host integration shared by scheduling and removal."""
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -61,7 +62,7 @@ def configure(enable):
         if enabled:
             link.unlink()
             subprocess.run(["systemctl", "daemon-reload"], check=True, timeout=30)
-        return
+        return enabled or active
     if not site.release(site.CURRENT) or not os.access(site.CURRENT/"bin/monitor", os.X_OK):
         raise ValueError("Install a Labctl release with monitoring first")
     if missing:
@@ -71,3 +72,21 @@ def configure(enable):
         subprocess.run(["systemctl", "enable", timer.name], check=True, timeout=30)
     if not active:
         subprocess.run(["systemctl", "start", timer.name], check=True, timeout=30)
+    return not (enabled and active)
+
+
+def next_check():
+    """systemd reports next as an absolute timestamp in microseconds."""
+    timer = paths()[0].name
+    try:
+        rows = json.loads(site.read("systemctl", "list-timers", "--all", "--no-pager",
+                                    "--output=json", timer))
+        if isinstance(rows, list):
+            for row in rows:
+                if isinstance(row, dict) and row.get("unit") == timer:
+                    value = row.get("next")
+                    if type(value) is int and 0 < value < 2**63:
+                        return value // 1_000_000
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None

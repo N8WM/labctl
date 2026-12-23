@@ -135,7 +135,7 @@ class Removal(unittest.TestCase):
 
     def test_monitor_status_and_busy(self):
         self.setup_monitor()
-        self.assertEqual(monitor.control("status"), 0)
+        self.assertEqual(monitor.status(), 0)
         self.assertIn("enabled (active)", self.out.getvalue())
         self.commands.assert_not_called()
         with execution.exclusive(i.LOCK):
@@ -145,11 +145,12 @@ class Removal(unittest.TestCase):
     def test_monitor_lifecycle(self):
         timer, worker, link = self.setup_monitor()
         self.assertTrue(link.exists())
-        u.monitoring.configure(False)
+        self.assertTrue(u.monitoring.configure(False))
+        self.assertFalse(u.monitoring.configure(False))
         self.assertFalse(link.exists())
         self.assertTrue(u.monitoring.STATE.exists())
-        u.monitoring.configure(True)
-        u.monitoring.configure(True)
+        self.assertTrue(u.monitoring.configure(True))
+        self.assertFalse(u.monitoring.configure(True))
         self.commands.reset_mock()
         self.assertEqual(self.invoke("--dry-run"), 0)
         self.answer.return_value = "n"
