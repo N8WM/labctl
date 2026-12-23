@@ -99,7 +99,7 @@ def _decode(raw, policy, root, exact, commands):
     return Report("complete" if complete else "incomplete", tuple(result[k] for k in sorted(result)))
 
 
-def discover(guest, policy):
+def discover(guest, policy, *, resources=None):
     """Pass a Selection from capture_policy.load(full_inventory)[guest.name]."""
     if not guest.enabled:
         return Report("disabled")
@@ -113,7 +113,7 @@ def discover(guest, policy):
     for path in paths:
         parts_of(path)
         exact.add(path[1:])
-    reply = _exchange(guest, root, exact)
+    reply = _exchange(guest, root, exact, resources=resources)
     if isinstance(reply, Report):
         return reply
     try:
@@ -146,7 +146,7 @@ def fetch(guest, policy, entry):
     raise ValueError("Check access, content safety and transfer integrity")
 
 
-def _exchange(guest, root, exact, fetch=False):
+def _exchange(guest, root, exact, fetch=False, *, resources=None):
     limit = 2 * probe.MAX_FILE if fetch else REPLY_LIMIT
     buf = bytearray()
 
@@ -156,7 +156,8 @@ def _exchange(guest, root, exact, fetch=False):
         buf.extend(data)
 
     try:
-        state = planner.decision(guest, planner.resources(), socket.gethostname().split(".")[0])
+        rows = planner.resources() if resources is None else resources()
+        state = planner.decision(guest, rows, socket.gethostname().split(".")[0])
         if state != "planned":
             return Report("offline" if state == "stopped" else state)
         cmd = _command(guest, root, exact, fetch)

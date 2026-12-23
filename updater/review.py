@@ -1,7 +1,8 @@
 """Read-only guest code comparison. No Git, site writes or automatic enrollment."""
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 import json
+from threading import Lock
 
 from . import capture_policy, dashboard, discovery, footprint, guest_discovery, planner, settings
 
@@ -13,12 +14,35 @@ class Result:
     observed: dict
 
 
-def inspect(guest):
+def _review_resources():
+    """Join only overlapping inventory reads within this review."""
+    lock = Lock()
+    current = None
+
+    def read():
+        nonlocal current
+        with lock:
+            leader = current is None or current.done()
+            if leader:
+                current = Future()
+            request = current
+        if leader:
+            try:
+                request.set_result(planner.resources())
+            except BaseException as error:
+                request.set_exception(error)
+                raise
+        return request.result()
+
+    return read
+
+
+def inspect(guest, *, resources=None):
     layout = footprint.load()
     prefix = layout.code_root + "/"
     # Configuration captures and site exclusions do not define executable scope.
     policy = capture_policy.Selection(layout.code_root, frozenset(), ())
-    report = discovery.discover(guest, policy)
+    report = discovery.discover(guest, policy, resources=resources)
     if report.state not in ("complete", "incomplete"):
         return Result(None, (("unverifiable", report.state),), {})
 
@@ -65,9 +89,11 @@ def gate(plan, selected):
     if not selected:
         return {}
     with dashboard.Dashboard(plan, "CHECKING FILES") as board:
+        resources = _review_resources()
+
         def check(guest):
             board.set(guest.name, "checking")
-            result = inspect(guest)
+            result = inspect(guest, resources=resources)
             board.set(guest.name, "ready" if result.snapshot else "failed")
             return result
 
