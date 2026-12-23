@@ -132,17 +132,20 @@ def execute(plan, approved, *, on_confirm, batch):
                                    LOG_DIR, batch_id, stack, stop)
             primary.approved = (item.estimate, item.versions)
             tasks["host"] = primary
+        halt = Event()
+
+        def stopped():
+            return halt.is_set() or bool(stop) or any(
+                not t.logging_ok or (batch and t.record.warning) or not t.connected
+                for t in tasks.values())
+
         for item in guest_items:
-            tasks[item.guest.name] = GuestJob(item, plan["node"], LOG_DIR, batch_id, stack, stop)
+            tasks[item.guest.name] = GuestJob(item, plan["node"], LOG_DIR, batch_id, stack, stop,
+                                              halt_queue=halt.set, stop_dispatch=stopped)
 
         def job(guest, output):
             return tasks[guest.name if guest else "host"].run(guest, output)
-        halt = Event()
-        def stopped():
-            return halt.is_set() or bool(stop) or any(not t.logging_ok or (batch and t.record.warning) or not t.connected for t in tasks.values())
-        for guest in guests:
-            tasks[guest.name].halt_queue = halt.set
-            tasks[guest.name].stop_dispatch = stopped
+
         with dashboard.updates(plan, tasks, stop):
             try:
                 report = execution.batch(plan, guests, lock_path=jobs.LOCK, job=job,

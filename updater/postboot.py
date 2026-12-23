@@ -9,11 +9,10 @@ import sys
 import time
 
 from .paths import CONFIG
-from . import backoff, reconcile, health, history, notifications, inventory, pending, planner, recovery, transports
+from . import backoff, reconcile, health, history, notifications, inventory, pending, planner, recovery, transports, settings
 
 ROOT = Path(__file__).resolve().parents[1]
 LOG = Path("/var/log/homelab-updater/boots")
-WORKERS = 4
 STATES = {0:"ready", 10:"off at boot", 11:"not running", 12:"unreachable",
           13:"service check failed", 14:"health script missing", 15:"unsafe health script",
           16:"inventory mismatch", 17:"configuration unavailable", 18:"probe timed out", 19:"boot changed during checks", 20:"reachable", 21:"invalid health receipt"}
@@ -127,6 +126,7 @@ def evidence(row, process, code, elapsed):
 
 def monitor(names, limit=backoff.LIMIT, start=launch, clock=time.monotonic, sleep=time.sleep, *, retry=True):
     began = clock()
+    workers = settings.limits().health
     deadline = began + limit
     waiting = dict.fromkeys(names, began)
     results = {n:dict(state="not checked", attempts=0) for n in names}
@@ -149,7 +149,7 @@ def monitor(names, limit=backoff.LIMIT, start=launch, clock=time.monotonic, slee
             if now >= deadline:
                 break
             for name in sorted(waiting, key=waiting.get):
-                if waiting[name] > now or len(active) >= WORKERS:
+                if waiting[name] > now or len(active) >= workers:
                     break
                 del waiting[name]
                 results[name]["attempts"] += 1

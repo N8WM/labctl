@@ -252,7 +252,8 @@ and rollback leave it in place.
   The Proxmox host always runs alone before guest updates.
 - `preparation` limits guest file review and package previews, including
   fresh APT refreshes. Set this to 1 too if refreshes need to run alone.
-- `health` limits concurrent health and standalone preflight probes.
+- `health` limits health, startup recovery and standalone preflight probes.
+  Lower limits leave less time for retries within the recovery deadline.
 - `reboots` caps groups of guests explicitly configured for parallel
   reboot. Serial guests still reboot alone.
 
