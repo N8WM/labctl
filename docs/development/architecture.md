@@ -75,7 +75,12 @@ its own replies. Validate safety and identity again at capture or dispatch.
 Keep comparison, review and writes outside discovery.
 
 [Guest file review](../configuration.md#review-guest-files) uses a code-only
-selection. The entire selected fleet passes review before package preparation.
+selection. Concurrent reviewers share an in-flight Proxmox inventory
+request. Each guest still gets its own identity and power checks and file
+scan. When the request finishes, the next lookup reads Proxmox again,
+including after a failed request. This sharing ends at the review gate.
+Fresh APT preparation and update dispatch retain their own live checks.
+The entire selected fleet passes review before package preparation.
 The run carries a transient fingerprint of filenames, modes, sizes and
 digests. Guest guards rescan immediately before dispatch and reject a
 different set or an incomplete scan. This narrows the window for concurrent

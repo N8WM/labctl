@@ -78,7 +78,7 @@ class GuestBatch(unittest.TestCase):
     def test_block_before_any_preparation(self):
         from updater import review
         self.combined()
-        def inspect(g):
+        def inspect(g, *, resources):
             self.assertNotEqual(g.name, "parked")
             return review.Result(None, (("changed", "update"),), {})
         self.inspect.side_effect = inspect

@@ -1,5 +1,6 @@
 """Run discovery on synthetic trees with no live transports or maintenance."""
 from dataclasses import replace
+from threading import Barrier
 import io
 import json
 import os
@@ -187,6 +188,62 @@ class Review(Fixture):
         self.dirty.mkdir()
         self.enterContext(patch.object(paths, "MIRROR", self.dirty))
         (self.dirty/"update").write_text("private changes")
+
+    def test_overlapping_review_reads(self):
+        guests = [replace(self.guest, name=f"web{i}", id=901+i) for i in range(4)]
+        rows = [dict(self.rows[0], name=g.name, vmid=g.id) for g in guests]
+        plan = dict(node=rows[0]["node"], items=[
+            dict(name=g.name, id=g.id, transport=g.transport, status="planned") for g in guests])
+        # Keep the first query open until all peers have joined, without sleeps.
+        joined = Barrier(len(guests), timeout=5)
+        class Request(review.Future):
+            def result(self, timeout=None):
+                if not self.done():
+                    joined.wait()
+                return super().result(timeout=5)
+
+        def read():
+            joined.wait()
+            return rows
+
+        with patch.object(review, "Future", Request), patch.object(
+                review.planner, "resources", side_effect=read) as query, patch.object(
+                sys, "stdout", io.StringIO()), patch.object(
+                review.settings, "limits", return_value=review.settings.Limits(preparation=4)):
+            results = review.gate(plan, guests)
+            query.assert_called_once()
+            self.assertEqual(set(results), {g.name for g in guests})
+            self.assertEqual(discovery.execution.stream.call_count, 4)
+
+            rows[1]["name"] = "replacement"
+            rows[2]["status"] = "stopped"
+            with self.assertRaisesRegex(ValueError, "Review blocked"):
+                review.gate(plan, guests)
+            self.assertEqual(query.call_count, 2)
+            self.assertEqual(discovery.execution.stream.call_count, 6)
+
+            def unavailable():
+                joined.wait()
+                raise OSError("unavailable")
+            query.side_effect = unavailable
+            with self.assertRaisesRegex(ValueError, "Review blocked"):
+                review.gate(plan, guests)
+            self.assertEqual(query.call_count, 3)
+            self.assertEqual(discovery.execution.stream.call_count, 6)
+
+    def test_finished_reads_expire_even_within_review(self):
+        read = review._review_resources()
+        stopped = [dict(self.rows[0], status="stopped")]
+        with patch.object(review.planner, "resources",
+                          side_effect=[self.rows, stopped, OSError("offline"), self.rows]) as query:
+            def inspect():
+                return review.inspect(self.guest, resources=read)
+            self.assertIsNotNone(inspect().snapshot)
+            self.assertIsNone(inspect().snapshot)
+            self.assertIsNone(inspect().snapshot)
+            self.assertIsNotNone(inspect().snapshot)
+            self.assertEqual(query.call_count, 4)
+            self.assertEqual(discovery.execution.stream.call_count, 2)
 
     def test_optional_then_strict(self):
         first = review.inspect(self.guest)

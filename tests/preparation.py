@@ -270,6 +270,20 @@ class BatchPreview(unittest.TestCase):
         self.cached.assert_not_called()
         self.answer.assert_not_called()
 
+    def test_review_inventory_never_authorizes_fresh_refresh(self):
+        def inspect(g, *, resources):
+            from updater import review
+            self.assertEqual(planner.decision(g, resources(), self.plan["node"]), "planned")
+            if g.fresh_preview:
+                self.resources.return_value = [dict(r, name="replacement") if r["vmid"] == g.id else r
+                                               for r in self.resources.return_value]
+            return review.Result("a"*64, (), {})
+        self.inspect.side_effect = inspect
+        with self.assertRaisesRegex(ValueError, "preparation incomplete"):
+            self.review()
+        self.fresh.assert_not_called()
+        self.answer.assert_not_called()
+
     def test_changed_eligibility_blocks_confirmation(self):
         self.resources.return_value[0]["status"]="stopped"
         with self.assertRaises(ValueError):
