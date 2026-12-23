@@ -62,6 +62,15 @@ class Startup(unittest.TestCase):
         self.assertIn("service_check_seen",row)
         self.assertEqual(row["state"],"unreachable")
 
+    def test_serial_health_respects_deadline(self):
+        self.queue = [(None, ["running"])]
+        with patch.object(boot.settings, "limits", return_value=boot.settings.Limits(health=1)), \
+                patch.object(boot, "cancel"):
+            rows = self.run_checks(["first","second"], 5)
+        self.assertEqual(self.calls, [("first",0)])
+        self.assertEqual(rows["second"]["attempts"], 0)
+        self.assertEqual(self.time, 5)
+
     def test_hung_worker_and_deadline(self):
         self.queue=[(None,["running",A,"services"])]*16
         with patch.object(boot,"cancel") as cancel:

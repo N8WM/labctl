@@ -106,13 +106,13 @@ class MaintenanceJob:
 
 
 class GuestJob(MaintenanceJob):
-    def __init__(self, item, node, base, batch_id, stack, stop):
+    def __init__(self, item, node, base, batch_id, stack, stop, *, halt_queue, stop_dispatch):
         super().__init__(item.guest, item.guest, item.estimate, bool(item.receipt),
                          node, base, batch_id, stack, stop)
         self.receipt = item.receipt
         self.snapshot = item.snapshot
-        self.halt_queue = lambda: None
-        self.stop_dispatch = lambda: bool(self.stop)
+        self.halt_queue = halt_queue
+        self.stop_dispatch = stop_dispatch
 
     def perform(self, output):
         self.record.save("preflight")
@@ -128,11 +128,11 @@ class GuestJob(MaintenanceJob):
         if current == "unknown":
             self.halt_queue()
         self.record.save("eligibility", observed=current)
-        if current != "planned" or self.stop or not self.logging_ok or not self.connected or (self.batch and self.record.warning):
+        if current != "planned" or self.stop_dispatch():
             output(b"Final eligibility or session check failed. No upgrade started.\n")
             return 1
         self.record.save("dispatch")
-        if (self.batch and self.record.warning) or self.stop_dispatch():
+        if self.stop_dispatch():
             return 1
         self.dispatched = True
         self.board.set(self.target.name, "updating")
