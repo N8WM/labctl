@@ -42,6 +42,8 @@ enabled = false
 Run `labctl list` to validate the file. [Prepare the guest](#prepare-the-guest)
 before enabling it. Moving from the old layout? [Migrate guest scripts](#migrate-guest-scripts) first.
 
+To change an existing VM, see [Switch between SSH and QGA](#switch-between-ssh-and-qga).
+
 ## Inventory fields
 
 Put all settings for one `[[guest]]` before its optional `[guest.files]`
@@ -112,6 +114,76 @@ mean application updates are pending.
 
 The real update can refresh APT indexes before confirmation.
 See [maintenance](usage.md) for the full workflow.
+
+## Switch between SSH and QGA
+
+Change one VM at a time while maintenance is idle. QGA uses the Proxmox
+guest agent and works without a network login. Keep a working console
+or SSH session available until you have verified the change.
+
+For example, replace this SSH entry in `/etc/labctl/inventory.toml`
+
+```toml
+[[guest]]
+name = "builder"
+id = 901
+transport = "ssh"
+user = "operator"
+address = "192.0.2.1"
+enabled = true
+```
+
+with this QGA entry, or reverse the change to use SSH.
+
+```toml
+[[guest]]
+name = "builder"
+id = 901
+transport = "qga"
+user = "operator"
+enabled = true
+```
+
+1. **Before editing**, save the original entry including its file pins,
+   dependencies and other options. Preserve those fields. Match the VM ID
+   and guest identity against the Proxmox console. Check the account and
+   [script permissions](#check-existing-guest-permissions) on both paths.
+   QGA still runs privileged scripts through the configured user and
+   noninteractive sudo. Keep grants limited to the exact commands.
+2. **Check the destination from the host.** For QGA, enable the agent in
+   Proxmox and ensure it is running inside the VM. Check that the ping
+   succeeds, guest execution reports exit code zero and the help includes
+   `--expand-environment`.
+
+   ```sh
+   qm agent 901 ping
+   qm guest exec 901 -- /usr/bin/id -un
+   qm guest exec 901 -- /usr/bin/systemd-run --help
+   ```
+
+   For SSH, compare the host key fingerprint with the VM console before
+   trusting it. Test access independently, including before switching back.
+
+   ```sh
+   ssh -nT -o BatchMode=yes -o StrictHostKeyChecking=yes operator@192.0.2.1 id -un
+   ```
+
+3. **Edit and verify.** Run `labctl list`, `labctl plan builder` and
+   `labctl review builder`. Resolve unexpected changes before continuing.
+   If the guest hooks are read-only, also run `labctl preflight builder`
+   and `labctl health builder -v`.
+4. **At the next attended maintenance window**, run `labctl update builder`.
+   Check the dashboard and watch the [private run log](reports.md#run-history)
+   for output as the wrapper emits it. For QGA, note the
+   `Observing guest-update-….service` line. After completion check the
+   transport and exit code in `labctl history builder --json`.
+
+If validation fails before dispatch, restore the saved entry and repeat
+the access checks. If a connection drops after dispatch, inspect the
+original run first. For QGA, check the recorded unit with `systemctl status`
+and `journalctl -u` inside the VM. A missing unit alone cannot establish
+completion. Confirm the original job has ended and inspect its result
+before retrying. Labctl never switches transports automatically.
 
 ## Review guest files
 
