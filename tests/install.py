@@ -41,6 +41,7 @@ class Activation(unittest.TestCase):
     def test_validation_summary(self):
         def suite(command, **kwargs):
             self.assertEqual(command, ["./tests/run"])
+            self.assertEqual(kwargs["stdin"], i.subprocess.DEVNULL)
             kwargs["stdout"].write(b"Ran 3 tests in 0.1s\n")
             return i.subprocess.CompletedProcess(command, 0)
 

@@ -348,14 +348,22 @@ class Routing(unittest.TestCase):
 apt_command() { echo refresh; }
 check_receipt() { echo consume; test "$2" = "$EXPECTED"; }
 """ + snippet + '\necho application'
-        for args,code,lines in [([],0,["refresh","application"]),
-                                (["--prepared",TOKEN],0,["consume","application"]),
-                                (["--prepared","0"*64],1,["consume"]),
-                                (["--prepared"],2,[]),(["--bad"],2,[])]:
-            result=subprocess.run(["/bin/bash","-c",src,"fixture",*args],env={"EXPECTED":TOKEN},
-                                  capture_output=True,text=True,timeout=5)
-            self.assertEqual(result.returncode,code)
-            self.assertEqual(result.stdout.splitlines(),lines)
+        # An absent VM receipt is EOF, even when the installer has a live terminal.
+        for args, data, code, lines in [
+            ([], "", 0, ["refresh", "application"]),
+            (["--prepared", TOKEN], "", 0, ["consume", "application"]),
+            (["--prepared", "0"*64], "", 1, ["consume"]),
+            (["--prepared"], TOKEN + "\n", 0, ["consume", "application"]),
+            (["--prepared"], "", 2, []),
+            (["--prepared"], "\n", 2, []),
+            (["--bad"], "", 2, []),
+        ]:
+            with self.subTest(args=args, data=data):
+                result = subprocess.run(["/bin/bash", "-c", src, "fixture", *args],
+                                        env={"EXPECTED": TOKEN}, input=data,
+                                        capture_output=True, text=True, timeout=5)
+                self.assertEqual(result.returncode, code, result.stderr)
+                self.assertEqual(result.stdout.splitlines(), lines)
 
 if __name__=="__main__":
     unittest.main(verbosity=2)
