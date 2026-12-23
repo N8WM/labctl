@@ -110,7 +110,9 @@ class Trial(unittest.TestCase):
         self.assertIsNone(row["vmid"])
         self.assertIn("after",row["observations"])
         self.assertTrue(retention.inspect(folder,datetime.now(timezone.utc)).dispatched)
-        self.assertEqual(next(history.records(self.logs))["job_id"],"host")
+        saved = next(history.records(self.logs))
+        self.assertEqual(saved["job_id"], "host")
+        self.assertGreaterEqual(saved["preparation_seconds"], 0)
 
     def test_zero_table_and_reboot_report(self):
         invoke = self.host_fixture()
@@ -294,6 +296,7 @@ class Trial(unittest.TestCase):
         self.assertEqual(row["planned_actions"], ["Refresh application"])
         self.assertEqual(row["last_stage"], "dispatch")
         self.assertGreaterEqual(row["duration_seconds"], 0)
+        self.assertGreaterEqual(row["preparation_seconds"], 0)
 
     def test_prepared_once_before_confirmation(self):
         estimate=dict(upgraded=0,added=0,archive_bytes=0,names=[])

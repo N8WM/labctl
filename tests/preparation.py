@@ -60,6 +60,48 @@ class Receipts(unittest.TestCase):
             self.refresh.assert_called_once()
             self.simulate.assert_called_once()
 
+    def test_wrapper_refresh_count_across_phases(self):
+        log = self.base/"actions"
+        consumer = self.base/"consume.py"
+        consumer.write_text(f"""import sys
+from pathlib import Path
+sys.path.insert(0, {str(ROOT)!r})
+from updater import guest_prepare as helper
+base = Path(__file__).parent
+helper.STATE = base/'state'
+helper.WRAPPER = base/'update'
+helper.CONFIG = (helper.WRAPPER,)
+helper.INPUTS = (base/'lists',)
+helper.consume(sys.argv[2])
+""")
+        snippet = (ROOT/"updater/guest/refresh.sh").read_text()
+        self.assertIn(LAYOUT.prepare, snippet)
+        self.wrapper.write_text('set -euo pipefail\n'
+                                'apt_command() { echo "${!#}" >> "$LOG"; }\n'
+                                + snippet.replace(LAYOUT.prepare, '"$PYTHON" -IB "$CONSUMER"')
+                                + '\napt_command upgrade\n')
+        digest = hashlib.sha256(self.wrapper.read_bytes()).hexdigest()
+        self.refresh.side_effect = lambda: log.write_text(log.read_text()+"update\n")
+        def run(*args):
+            return subprocess.run(["/bin/bash", str(self.wrapper), *args],
+                                  env=dict(LOG=str(log), PYTHON=sys.executable, CONSUMER=str(consumer)),
+                                  input=b"", capture_output=True, timeout=10)
+        for mode in ("standalone", "cached", "fresh"):
+            with self.subTest(mode=mode):
+                log.write_text("")
+                args = ()
+                if mode == "cached":
+                    helper.simulate()
+                if mode == "fresh":
+                    args = ("--prepared", helper.prepare(digest)["token"])
+                    self.assertEqual(log.read_text(), "update\n")
+                result = run(*args)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(log.read_text(), "update\nupgrade\n")
+        self.assertNotEqual(run(*args).returncode, 0)
+        self.assertNotEqual(run("--prepared", "invalid").returncode, 0)
+        self.assertEqual(log.read_text(), "update\nupgrade\n")
+
     def test_only_once(self):
         ticket = helper.prepare(self.digest)
         self.assertNotIn(ticket["token"], (self.state/"receipt").read_text())

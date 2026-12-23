@@ -97,6 +97,13 @@ class Dashboard:
             self.set(name, "ready", value=str(estimate["upgraded"]))
         return result
 
+    def record_preparation(self, plan):
+        """Copy completed timings after all probes join, before confirmation."""
+        for item in plan["items"]:
+            elapsed = self.rows[item["name"]].duration
+            if elapsed is not None:
+                item["preparation_seconds"] = round(elapsed, 3)
+
     def frame(self, width, height=None):
         with self.lock:
             rows = list(self.rows.values())

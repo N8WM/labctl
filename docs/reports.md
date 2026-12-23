@@ -37,6 +37,12 @@ configuration fingerprint and Git HEAD when available), events.jsonl (stages),
 The output filename is relative to the log directory. HEAD does not identify
 uncommitted edits. Treat the raw output as sensitive, untrusted data.
 
+Use `labctl history web --json` to compare `preparation_seconds` (the package
+preview, including any refresh) with `duration_seconds` (execution including
+preflight and verification). Both exclude time waiting for confirmation.
+Preparation is per target, so overlapping previews can add up to more than
+the elapsed time. Older records omit the preparation field.
+
 History shows job duration (including preflight) and the last recorded
 runner stage when available. A dispatch means the runner reached the handoff.
 It does not confirm each individual action ran. JSON includes the expected
