@@ -49,6 +49,12 @@ It does not confirm each individual action ran. JSON includes the expected
 actions and possible interruption captured at confirmation. These fields
 remain absent for older records. Reading history never contacts guests.
 
+`not_started` means the updater never launched. This includes a guest
+that passed preflight just as another job halted the queue. A failed
+preflight shows `failed` at `preflight_result`. If a worker raises an
+unexpected error, Labctl records its outcome as `unknown`, lets running
+peers finish and saves their results before surfacing the error.
+
 An active run or a missing or damaged summary can appear as unverified.
 Unknown means the runner could not confirm the outcome. Check the live guest
 and output before considering another attempt. Never retry automatically.

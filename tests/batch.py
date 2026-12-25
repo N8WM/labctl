@@ -190,6 +190,9 @@ class GuestBatch(unittest.TestCase):
         self.upgrade.assert_not_called()
 
     def test_combined_host_failure(self):
+        self.check_host_failure()
+
+    def check_host_failure(self):
         self.combined(True)
         self.stream.return_value = 100
         self.assertEqual(self.invoke(), 1)
@@ -197,6 +200,23 @@ class GuestBatch(unittest.TestCase):
         self.assertEqual(self.records()["one"]["status"], "not_started")
         self.review.assert_not_called()
         self.select.assert_not_called()
+
+        self.health.assert_called_once()
+        self.assertEqual(self.records()["host"]["post_health"]["status"], "passed")
+
+    def test_parallel_host_failure_still_verifies(self):
+        self.limits.return_value = single.settings.Limits()
+        self.check_host_failure()
+
+    def test_configuration_checked_before_work(self):
+        self.limits.side_effect = ValueError("invalid concurrency")
+        with patch.object(sys, "stderr", io.StringIO()), patch.object(planner, "resources") as query:
+            for args in (["list","--json"], ["plan"], ["health"], ["preflight"],
+                         ["update","host"], ["update","one"], ["update"]):
+                self.assertEqual(cli.main(ROOT, args), 2, args)
+            query.assert_not_called()
+        self.answer.assert_not_called()
+        self.upgrade.assert_not_called()
 
     def test_combined_interrupt_drains_host(self):
         self.combined(True)
@@ -326,14 +346,23 @@ class GuestBatch(unittest.TestCase):
         self.assertEqual(rows["one"]["findings"][-1]["severity"], "warning")
 
     def test_failed_update_still_checked_preflight_failure_skipped(self):
-        self.verify.side_effect = [0, 1, 0]
-        self.upgrade.side_effect = [17, 0]
+        self.check_preflight_and_failed_update()
+
+    def test_parallel_preflight_and_failed_update(self):
+        self.limits.return_value = single.settings.Limits()
+        self.check_preflight_and_failed_update()
+
+    def check_preflight_and_failed_update(self):
+        self.verify.side_effect = lambda g, *a, **kw: int(g.name == "two")
+        self.upgrade.side_effect = lambda g, *a, **kw: 17 if g.name == "one" else 0
         self.assertEqual(self.invoke("guests"), 1)
         self.assertCountEqual([c.args[0].name for c in self.health.call_args_list], ["one","three"])
         rows = self.records()
         self.assertEqual(rows["one"]["exit_code"], 17)
         self.assertEqual(rows["one"]["post_health"]["status"], "passed")
         self.assertNotIn("post_health", rows["two"])
+        self.assertEqual(rows["two"]["last_stage"], "preflight_result")
+        self.assertEqual(rows["two"]["status"], "failed")
         self.mail.assert_not_called()
 
     def test_only_unresolved_services_retry(self):
@@ -374,7 +403,14 @@ class GuestBatch(unittest.TestCase):
         self.clock.sleep.assert_not_called()
         self.mail.assert_called_once()
 
+    def test_parallel_post_health_rechecks_identity(self):
+        self.limits.return_value = single.settings.Limits()
+        self.check_post_health_identity()
+
     def test_post_health_rechecks_identity(self):
+        self.check_post_health_identity()
+
+    def check_post_health_identity(self):
         def change(tasks):
             self.rows[1]["name"] = "replacement"
             return []
@@ -524,6 +560,71 @@ class GuestBatch(unittest.TestCase):
             self.assertNotEqual(self.invoke("guests"), 0)
         self.upgrade.assert_called_once()
         self.assertEqual(self.upgrade.call_args.args[0].name, "two")
+
+        row = self.records()["one"]
+        self.assertEqual(row["status"], "not_started")
+        self.assertIsNone(row["exit_code"])
+        self.assertEqual(row["last_stage"], "preflight_result")
+
+    def test_parallel_log_failure_stops_queue_and_drains_peer(self):
+        self.limits.return_value = single.settings.Limits()
+        pair = Barrier(2, timeout=5)
+        failed = Event()
+        original = single.GuestJob.emit
+        def emit(task, data):
+            if data == b"simulate log failure":
+                task.logging_ok = False
+                failed.set()
+            original(task, data)
+        def work(g, write, **kwargs):
+            pair.wait()
+            if g.name == "one":
+                write(b"simulate log failure")
+            else:
+                self.assertTrue(failed.wait(5))
+            return 0
+        self.upgrade.side_effect = work
+        with patch.object(single.GuestJob, "emit", emit):
+            self.assertNotEqual(self.invoke("guests"), 0)
+        self.assertEqual(self.upgrade.call_count, 2)
+        rows = self.records()
+        self.assertEqual(rows["two"]["status"], "succeeded")
+        self.assertEqual(rows["three"]["status"], "not_started")
+        self.health.assert_not_called()
+
+    def test_parallel_worker_exception(self):
+        self.limits.return_value = single.settings.Limits()
+        pair = Barrier(2, timeout=5)
+        halted = Event()
+        finish = single.GuestJob.finish
+        def record(task, row):
+            finish(task, row)
+            if task.target.name == "one":
+                halted.set()
+        def work(g, emit, **kwargs):
+            pair.wait()
+            if g.name == "one":
+                raise RuntimeError("unexpected worker error")
+            self.assertTrue(halted.wait(5))
+            return 0
+        self.upgrade.side_effect = work
+        with patch.object(single.GuestJob, "finish", record), self.assertRaisesRegex(
+                RuntimeError, "unexpected worker error"):
+            self.invoke("guests")
+        rows = self.records()
+        self.assertEqual([rows[n]["status"] for n in ("one","two","three")],
+                         ["unknown","succeeded","not_started"])
+        self.assertEqual(rows["two"]["exit_code"], 0)
+        self.assertEqual(self.upgrade.call_count, 2)
+
+    def test_serial_worker_exception(self):
+        self.upgrade.side_effect = RuntimeError("unexpected worker error")
+        with self.assertRaisesRegex(RuntimeError, "unexpected worker error"):
+            self.invoke("guests")
+        rows = self.records()
+        self.assertEqual([rows[n]["status"] for n in ("one","two","three")],
+                         ["unknown","not_started","not_started"])
+        self.upgrade.assert_called_once()
 
     def test_dependencies_do_not_expand_selection(self):
         self.limits.return_value = single.settings.Limits()

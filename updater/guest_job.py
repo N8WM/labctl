@@ -114,13 +114,19 @@ class GuestJob(MaintenanceJob):
         self.halt_queue = halt_queue
         self.stop_dispatch = stop_dispatch
 
+    def check_queue(self, output):
+        if self.stop_dispatch():
+            output(b"Queue halted before dispatch. No upgrade started.\n")
+            raise execution.DispatchWithheld
+
     def perform(self, output):
         self.record.save("preflight")
         code = jobs.verify(self.guest, output, snapshot=self.snapshot)
         self.record.save("preflight_result", probe_exit=code)
-        if code != 0 or self.stop or not self.logging_ok:
+        if code != 0:
             output(b"Preflight did not clear. No upgrade started.\n")
-            return code if code != 0 else 1
+            return code
+        self.check_queue(output)
         try:
             current = planner.decision(self.guest, planner.resources(), self.node)
         except (ValueError, OSError, subprocess.SubprocessError):
@@ -128,12 +134,12 @@ class GuestJob(MaintenanceJob):
         if current == "unknown":
             self.halt_queue()
         self.record.save("eligibility", observed=current)
-        if current != "planned" or self.stop_dispatch():
-            output(b"Final eligibility or session check failed. No upgrade started.\n")
+        if current != "planned":
+            output(b"Final eligibility check failed. No upgrade started.\n")
             return 1
+        self.check_queue(output)
         self.record.save("dispatch")
-        if self.stop_dispatch():
-            return 1
+        self.check_queue(output)
         self.dispatched = True
         self.board.set(self.target.name, "updating")
         return jobs.upgrade(self.guest, output, receipt=self.receipt, snapshot=self.snapshot)

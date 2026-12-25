@@ -143,6 +143,33 @@ class BatchTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     settings.limits()
 
+    def test_broken_settings_link_never_restores_parallel_defaults(self):
+        with patch.object(settings.paths, "SITE", self.lock.parent):
+            settings.limits.cache_clear()
+            self.addCleanup(settings.limits.cache_clear)
+            (self.lock.parent/"config.toml").symlink_to("missing")
+            with self.assertRaisesRegex(ValueError, "Broken settings link"):
+                settings.limits()
+
+    def test_finalization_exception_still_drains_peers(self):
+        with patch.object(planner, "resources", return_value=self.rows):
+            plan = planner.plan(self.guests, ["guests"])
+        for workers in (1, 2):
+            seen = []
+            gate = Barrier(workers, timeout=5)
+            def job(g, emit):
+                gate.wait()
+                return 0
+            def finish(row):
+                seen.append(row["name"])
+                if len(seen) == 1:
+                    raise RuntimeError("finish error")
+            with self.assertRaisesRegex(RuntimeError, "finish error"):
+                execution.batch(plan, self.guests, lock_path=self.lock, job=job,
+                    emit=lambda *_:None, stop_requested=lambda:False, resources=lambda:self.rows,
+                    workers=workers, finished=finish)
+            self.assertCountEqual(seen, [g.name for g in self.guests])
+
     def test_exclusive(self):
         with execution.exclusive(self.lock):
             with self.assertRaises(BlockingIOError):
