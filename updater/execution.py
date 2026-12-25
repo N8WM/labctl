@@ -82,6 +82,10 @@ def stream(argv, emit, timeout):
                     pass
 
 
+class DispatchWithheld(Exception):
+    """Preflight completed, but the updater was never launched."""
+
+
 def uncertain(guest, code):
     return (type(code) is not int or not 0 <= code <= 255 or
             (guest is not None and guest.transport == "ssh" and code == 255))
@@ -108,6 +112,10 @@ def attempt(row, guest, node, job, emit, stop_requested, resources):
     started = time.monotonic()
     try:
         code = job(guest, lambda chunk: emit(row["name"], chunk))
+    except DispatchWithheld:
+        row.update(status="not_started", exit_code=None,
+                   duration_seconds=round(time.monotonic() - started, 3))
+        return
     except (OSError, subprocess.SubprocessError):
         code = None
     row["duration_seconds"] = round(time.monotonic() - started, 3)
@@ -121,7 +129,8 @@ def batch(plan, guests, *, lock_path, job, emit, stop_requested, resources, fini
     """Run the host alone, then ready guests in inventory priority order. Callers provide the job and status readers.
 
     job(guest_or_None, emit_bytes) returns a confirmed exit code or None if
-    completion could not be verified. Never dispatch a previously skipped guest.
+    completion could not be verified. Raise DispatchWithheld if the queue
+    stopped before handoff. Never dispatch a previously skipped guest.
     stop_requested() is cooperative and is checked between jobs.
     """
     if plan["mode"] != "plan":
@@ -139,31 +148,39 @@ def batch(plan, guests, *, lock_path, job, emit, stop_requested, resources, fini
     selected = set(pending)
     completed = {}
     active = {}
+    errors = []
 
     def stopped():
-        return halt.is_set() or stop_requested()
+        # A confirmed host failure blocks guests but still allows host verification.
+        return completed.get("host", "succeeded") != "succeeded" or halt.is_set() or stop_requested()
 
     def perform(row):
         try:
             attempt(row, by_name.get(row["name"]), plan["node"], job, emit,
                     stopped, resources)
-        except Exception:
+        except Exception as error:
             halt.set()
-            raise
-        if row["status"] in ("unknown", "not_started") or (
-                row["name"] == "host" and row["status"] != "succeeded"):
+            row.update(status="unknown", exit_code=None)
+            return error
+        if row["status"] in ("unknown", "not_started"):
             halt.set()
 
-    def finish(row):
+    def finish(row, error=None):
+        # Only the coordinator publishes results. Drain peers before re-raising.
+        if error is not None:
+            errors.append(error)
         if finished:
-            finished(row)
+            try:
+                finished(row)
+            except Exception as error:
+                halt.set()
+                errors.append(error)
         completed[row["name"]] = row["status"]
 
     with exclusive(lock_path), ThreadPoolExecutor(max_workers=workers) as pool:
         if "host" in pending and not stopped():
             primary = pending.pop("host")
-            perform(primary)
-            finish(primary)
+            finish(primary, perform(primary))
         while pending or active:
             before = len(pending)
             if not stopped():
@@ -179,15 +196,13 @@ def batch(plan, guests, *, lock_path, job, emit, stop_requested, resources, fini
                         row["status"] = "blocked"
                         finish(row)
                     elif workers == 1:
-                        perform(row)
-                        finish(row)
+                        finish(row, perform(row))
                     else:
                         active[pool.submit(perform, row)] = row
             if active:
                 done, _ = wait(active, return_when=FIRST_COMPLETED)
                 for future in done:
-                    future.result()
-                    finish(active.pop(future))
+                    finish(active.pop(future), future.result())
             elif stopped():
                 break
             elif pending and len(pending) == before:
@@ -195,6 +210,8 @@ def batch(plan, guests, *, lock_path, job, emit, stop_requested, resources, fini
         for row in pending.values():
             row["status"] = "not_started"
             finish(row)
+    if errors:
+        raise errors[0]
     report["ok"] = not report["error"] and all(
         row["status"] in ("succeeded", "disabled", "stopped") for row in items)
     return report

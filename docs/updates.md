@@ -20,6 +20,13 @@ If guests still use `/usr/local/bin/update`, follow the
 [guest migration procedure](configuration.md#migrate-guest-scripts)
 before activating this layout. Self-update and rollback only change the host.
 
+**Upgrading from v1.2.x?** Guest batches now run up to two upgrades at
+once. Check for shared backup locations, storage, and dependencies such
+as DNS or VPN access. To keep the previous order while reviewing your
+inventory, set `updates = 1` under `[concurrency]` in `/etc/labctl/config.toml`.
+Use [update order](configuration.md#update-order) for known prerequisites
+after upgrading. Check [preparation limits](configuration.md#concurrency)
+separately if APT refreshes also need to run alone.
 
 Run `labctl self update --dry-run` to verify the release and test it without
 activation. Review the version change and release notes, then run `labctl self update` and

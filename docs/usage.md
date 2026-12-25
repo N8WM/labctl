@@ -219,7 +219,8 @@ An open managed session takes precedence. Rejoining never expands it.
 
 | Event | Scheduling decision |
 | --- | --- |
-| Host failure or changed package plan | Leave all guests unstarted |
+| Confirmed host upgrade failure | Check host health. Skip guest upgrades and reboots. |
+| Host plan changed or host preflight failed | Stop before dispatch. Skip guests. |
 | Confirmed guest failure | Continue with independent remaining jobs and return nonzero |
 | Unknown completion, batch log or history failure, or Ctrl+C | Let active work finish where observable and launch no more jobs or reboots |
 | Client detaches or VPN drops | The managed tmux worker continues |
