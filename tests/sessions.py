@@ -117,8 +117,9 @@ sys.exit(sessions.worker(None, *sys.argv[1:]))
                 except BaseException:
                     os._exit(99)
             self.addCleanup(os.close, fd)
-            return pid
-        def joined(pid, expected):
+            return pid, fd
+        def joined(client, expected):
+            pid, fd = client
             statuses = []
             def done():
                 child, status = os.waitpid(pid, os.WNOHANG)
@@ -126,7 +127,13 @@ sys.exit(sessions.worker(None, *sys.argv[1:]))
                     statuses.append(os.waitstatus_to_exitcode(status))
                 return child
             wait_for(done)
-            self.assertEqual(statuses, [expected])
+            if statuses != [expected]:
+                os.set_blocking(fd, False)
+                try:
+                    output = os.read(fd, 8192)
+                except OSError as error:
+                    output = str(error)
+                self.fail(f"client exit {statuses}, expected {expected}, PTY {output!r}")
         with patch.object(sessions, "TMUX", cmd), patch.dict(os.environ, TMUX="", HOME=tmp.name):
             self.assertIsNone(sessions.snapshot())
             a = connect(*names)
