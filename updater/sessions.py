@@ -61,10 +61,19 @@ def attach():
 
 def client(args):
     code = subprocess.call([*TMUX, *args])
-    state = snapshot()
+    # detach-client -E hands back the worker exit directly. A plain detach
+    # returns zero, so only that case needs a lookup to distinguish a live job.
+    if code:
+        return code
+    try:
+        state = snapshot()
+    except ValueError:
+        # The last client may have raced server teardown. Retry only the
+        # read, once. A persistent query failure must still surface.
+        state = snapshot()
     if state is not None and state["phase"] != "finished":
         print("Session remains open. Use labctl status or labctl attach. Detaching does not confirm success.")
-        return code or 75
+        return 75
     if state and state["exit_code"] is not None:
         return state["exit_code"]
     return code
