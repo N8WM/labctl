@@ -26,6 +26,11 @@ commands as root on the Proxmox host.
 | See the schedule and unresolved incidents | `labctl monitor status` |
 | Stop scheduled checks and keep incident history | `labctl monitor disable` |
 
+Enabling monitoring validates [concurrency settings](configuration.md#concurrency)
+before changing the timer. If a later edit breaks those settings,
+`labctl monitor status` shows the error and `labctl monitor disable` still
+works. Fix the file and check it with `labctl list`.
+
 A change sends one confirmation to `root`. Repeating the same command
 sends nothing. If submission fails, the timer change still succeeds and
 you get a warning on stderr. The test command returns an error on submission

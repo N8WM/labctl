@@ -80,7 +80,7 @@ def validate(path):
             data = json.loads(read(cli, "list", "--json"))
         except (subprocess.CalledProcessError, ValueError):
             raise SystemExit(
-                "The selected version could not load the inventory. No switch made. "
+                "The selected version could not load the inventory or config.toml. No switch made. "
                 "Check the guest settings. For rollback, restore the saved compatible "
                 "inventory and matching guest scripts and sudo rules, then retry --dry-run."
             ) from None
@@ -88,7 +88,8 @@ def validate(path):
     else:
         # Fresh dry runs validate the seed without touching the host.
         read("/usr/bin/python3", "-IB", "-c",
-             "import sys,pathlib;sys.path.insert(0,sys.argv[1]);from updater import inventory;"
+             "import sys,pathlib;sys.path.insert(0,sys.argv[1]);from updater import inventory,settings;"
+             "settings.limits();"
              "guests=inventory.load(pathlib.Path(sys.argv[1])/'examples/inventory.toml');"
              "sys.exit(any(g.enabled for g in guests))", path)
     require(read(cli, "version").splitlines()[0] == "Labctl " + path.name, "Revision mismatch")

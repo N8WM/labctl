@@ -10,7 +10,7 @@ import tempfile
 import time
 
 from scripts import install as site, monitoring, ownership
-from . import checks, execution, inventory, notifications, planner, sessions, terminal
+from . import checks, execution, inventory, notifications, planner, sessions, settings, terminal
 
 
 def observations(row):
@@ -100,6 +100,7 @@ def scheduled():
                 return
             if site.unit_state(site.SERVICE)["ActiveState"] not in ("inactive", "failed"):
                 return
+            settings.limits()
             data = load()
             start = time.monotonic()
             guests = inventory.load(site.CONFIG)
@@ -126,6 +127,7 @@ def manage(operation):
             if operation == "status":
                 return status()
             if operation == "enable":
+                settings.limits()
                 load()  # Avoid enabling with an invalid incident record.
             changed = monitoring.configure(operation == "enable")
             print("  Monitoring enabled." if operation == "enable" else "  Monitoring disabled.",
@@ -168,6 +170,10 @@ def status():
     enabled, active = monitoring.inspect_units()
     timer = ("enabled" if enabled else "disabled") + (" (active)" if active else " (inactive)")
     print(terminal.field("Timer", timer, warning=enabled != active))
+    try:
+        settings.limits()
+    except ValueError as error:
+        print(terminal.field("Settings", str(error), warning=True))
     last = "never"
     if data["checked"]:
         last = str(datetime.fromtimestamp(data["checked"]))

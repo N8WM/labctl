@@ -19,7 +19,9 @@ def limits():
     path = paths.SITE / "config.toml"
     try:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
+    except FileNotFoundError as error:
+        if path.is_symlink():
+            raise ValueError(f"Broken settings link: {path}") from error
         return Limits()
     except (ValueError, OSError) as error:
         raise ValueError(f"Cannot read {path}: {error}") from error
