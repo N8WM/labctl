@@ -134,7 +134,8 @@ sys.exit(sessions.worker(None, *sys.argv[1:]))
                 except OSError as error:
                     output = str(error)
                 self.fail(f"client exit {statuses}, expected {expected}, PTY {output!r}")
-        with patch.object(sessions, "TMUX", cmd), patch.dict(os.environ, TMUX="", HOME=tmp.name):
+        with patch.object(sessions, "TMUX", cmd), patch.dict(
+                os.environ, TMUX="", HOME=tmp.name, SHELL="/usr/bin/false"):
             self.assertIsNone(sessions.snapshot())
             a = connect(*names)
             wait_for(lambda: (sessions.snapshot() or {}).get("phase") == "confirm" and (work/"starts").exists())
