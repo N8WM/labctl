@@ -116,6 +116,21 @@ class Rounds(unittest.TestCase):
             code = m.manage(action)
         return code, out.getvalue(), err.getvalue()
 
+    def test_invalid_settings_block_enable_but_allow_repair(self):
+        with patch.object(m.settings, "limits", side_effect=ValueError("invalid concurrency")), \
+                patch.object(monitoring, "configure", return_value=False) as configure, \
+                patch.object(monitoring, "inspect_units", return_value=(False, False)):
+            with self.assertRaisesRegex(ValueError, "invalid concurrency"):
+                self.command("enable")
+            configure.assert_not_called()
+            with self.assertRaisesRegex(ValueError, "invalid concurrency"):
+                m.scheduled()
+            self.plan.assert_not_called()
+            self.assertIn("invalid concurrency", self.command("status")[1])
+            self.assertEqual(self.command("disable")[0], 0)
+            configure.assert_called_once_with(False)
+            self.mail.assert_not_called()
+
     def test_test_mail_is_independent(self):
         with patch.object(m, "load") as load, patch.object(monitoring, "configure") as configure:
             self.assertEqual(self.command("test"), (0, "  Test email submitted.\n", ""))

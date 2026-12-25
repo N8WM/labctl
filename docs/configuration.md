@@ -245,7 +245,9 @@ reboots = 2
 
 Each value is an integer from 1 to 16. Omitted keys retain their defaults.
 Changes take effect on the next invocation. Unknown keys and invalid
-values are rejected. The installer never generates this file. Uninstall
+values are rejected. Run `labctl list` to check the settings and inventory
+without contacting guests. A broken link to a missing file is an error.
+The installer never generates this file. Uninstall
 and rollback leave it in place.
 
 - `updates` limits guest jobs from preflight through final observations.

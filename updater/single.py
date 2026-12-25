@@ -62,6 +62,8 @@ def run(guests, name, *, on_confirm=None):
 
 def run_targets(guests, names, *, on_confirm=None):
     """Omitting targets selects a combined, default-no batch."""
+    # Validate inside the worker so an existing session remains attachable.
+    settings.limits()
     if names == ["host"]:
         return host.run(on_confirm)
     combined = not names
@@ -69,7 +71,6 @@ def run_targets(guests, names, *, on_confirm=None):
         raise ValueError("Expected distinct guest names or guests")
     if len(names) == 1 and names != ["guests"]:
         return run(guests, names[0], on_confirm=on_confirm)
-    settings.limits()  # Validate before any combined host preparation.
     if not sys.stdin.isatty() or not sys.stdout.isatty():
         raise ValueError("Batch maintenance requires an interactive terminal")
     plan = planner.plan(guests, names)

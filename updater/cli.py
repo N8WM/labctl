@@ -8,7 +8,7 @@ import sys
 import textwrap
 
 from .paths import CONFIG
-from . import dashboard, checks, findings, inventory, lifecycle, planner, sessions, terminal
+from . import dashboard, checks, findings, inventory, lifecycle, planner, sessions, settings, terminal
 
 
 def display(report, *, verbose=False):
@@ -233,6 +233,10 @@ def execute(root, opt, managed):
                 from . import history, single
                 history.display(single.LOG_DIR, opt.json, targets=opt.targets, priority=opt.priority)
             return 0
+        # The installer also invokes list --json before switching releases.
+        # Keep attach, status, history and repair operations independent.
+        if action in ("list", "plan", "health", "preflight"):
+            settings.limits()
         guests = inventory.load(CONFIG)
         if action == "review":
             from . import review
