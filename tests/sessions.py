@@ -1,4 +1,5 @@
 """Disposable tmux server and fake trials. Never contact guests."""
+import errno
 import io
 import json
 import os
@@ -121,18 +122,24 @@ sys.exit(sessions.worker(None, *sys.argv[1:]))
         def joined(client, expected):
             pid, fd = client
             statuses = []
+            # Drain the pseudo-terminal as a real terminal would, including
+            # while the client flushes its final screen on exit.
+            os.set_blocking(fd, False)
+            output = b""
             def done():
+                nonlocal output
+                try:
+                    output = (output + os.read(fd, 8192))[-1024:]
+                except OSError as error:
+                    # No data yet, or the peer has closed the terminal.
+                    if error.errno not in (errno.EAGAIN, errno.EIO):
+                        raise
                 child, status = os.waitpid(pid, os.WNOHANG)
                 if child:
                     statuses.append(os.waitstatus_to_exitcode(status))
                 return child
             wait_for(done)
             if statuses != [expected]:
-                os.set_blocking(fd, False)
-                try:
-                    output = os.read(fd, 8192)
-                except OSError as error:
-                    output = str(error)
                 self.fail(f"client exit {statuses}, expected {expected}, PTY {output!r}")
         with patch.object(sessions, "TMUX", cmd), patch.dict(
                 os.environ, TMUX="", HOME=tmp.name, SHELL="/usr/bin/false"):
