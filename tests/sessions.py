@@ -40,6 +40,25 @@ class SessionTests(unittest.TestCase):
                 sessions.start(ROOT, [], "unknown")
             client.assert_not_called()
 
+    def test_nonzero_handoff_does_not_query_exiting_server(self):
+        with patch.object(subprocess, "call", return_value=17) as client, patch.object(
+                sessions, "snapshot", side_effect=AssertionError):
+            self.assertEqual(sessions.client(["attach-session"]), 17)
+            client.assert_called_once()
+
+    def test_clean_detach_rechecks_only_the_snapshot(self):
+        for state, expected in ((None, 0), (dict(phase="running"), 75),
+                                (dict(phase="finished", exit_code=17), 17)):
+            with patch.object(subprocess, "call", return_value=0) as client, patch.object(
+                    sessions, "snapshot", side_effect=[ValueError("server exiting"), state]):
+                self.assertEqual(sessions.client(["attach-session"]), expected)
+                client.assert_called_once()
+        with patch.object(subprocess, "call", return_value=0), patch.object(
+                sessions, "snapshot", side_effect=ValueError("unavailable")) as query:
+            with self.assertRaises(ValueError):
+                sessions.client(["attach-session"])
+            self.assertEqual(query.call_count, 2)
+
     def test_real_detach_reconnect_and_finish(self):
         self.reconnect(("demo",), "demo")
 
