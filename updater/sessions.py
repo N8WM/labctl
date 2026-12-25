@@ -60,7 +60,9 @@ def attach():
 
 
 def client(args):
-    code = subprocess.call([*TMUX, *args])
+    # The private server runs detach-client -E through its default shell.
+    # A non-login shell would discard the worker's exit status.
+    code = subprocess.call([*TMUX, *args], env={**os.environ, "SHELL": "/bin/sh"})
     # detach-client -E hands back the worker exit directly. A plain detach
     # returns zero, so only that case needs a lookup to distinguish a live job.
     if code:
