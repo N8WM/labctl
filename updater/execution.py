@@ -91,6 +91,25 @@ def uncertain(guest, code):
             (guest is not None and guest.transport == "ssh" and code == 255))
 
 
+def _timed(row, field, operation, *args):
+    """Each worker owns its target row. Record elapsed time even on failure."""
+    started = time.monotonic()
+    try:
+        return operation(*args)
+    finally:
+        row[field] = round(time.monotonic() - started, 3)
+
+
+def prepare(row, probe, *args, progress=None):
+    """Time just the preview, outside queue waits and progress callbacks."""
+    if progress:
+        progress(row["name"])
+    result = _timed(row, "preparation_seconds", probe, *args)
+    if progress:
+        progress(row["name"], result[0])
+    return result
+
+
 def attempt(row, guest, node, job, emit, stop_requested, resources):
     """Resolve one planned target. Leave scheduling and persistence to the caller."""
     if row["name"] != "host":
@@ -109,16 +128,13 @@ def attempt(row, guest, node, job, emit, stop_requested, resources):
     if stop_requested():
         row["status"] = "not_started"
         return
-    started = time.monotonic()
     try:
-        code = job(guest, lambda chunk: emit(row["name"], chunk))
+        code = _timed(row, "duration_seconds", job, guest, lambda chunk: emit(row["name"], chunk))
     except DispatchWithheld:
-        row.update(status="not_started", exit_code=None,
-                   duration_seconds=round(time.monotonic() - started, 3))
+        row.update(status="not_started", exit_code=None)
         return
     except (OSError, subprocess.SubprocessError):
         code = None
-    row["duration_seconds"] = round(time.monotonic() - started, 3)
     if uncertain(guest, code):
         row.update(status="unknown", exit_code=None)
     else:

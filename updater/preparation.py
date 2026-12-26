@@ -92,16 +92,18 @@ def review_batch(plan, guests, *, combined=False):
             continue
         if row["status"] != "planned" or not guest.enabled:
             raise ValueError("Resolve blocked or unknown guests before preparation")
-        selected.append(guest)
+        selected.append(row)
     if not selected and not combined:
         return []
 
-    results = review.gate(plan, selected)
+    results = review.gate(plan, [by_name[row["name"]] for row in selected])
 
-    def collect(guest):
+    def collect(row):
+        guest = by_name[row["name"]]
         snapshot = results[guest.name].snapshot
         try:
-            data = board.prepare(guest.name, _estimate, guest, plan["node"], snapshot)
+            data = execution.prepare(row, _estimate, guest, plan["node"], snapshot,
+                                     progress=board.preview)
             return Prepared(guest, *data, snapshot=snapshot)
         except trust.TrustError as exc:
             board.set(guest.name, "failed")
@@ -113,10 +115,9 @@ def review_batch(plan, guests, *, combined=False):
     # Hold one lock across preparation, never while waiting for a human.
     with execution.exclusive(jobs.LOCK), dashboard.Dashboard(plan, "PREPARING") as board:
         if combined:
-            estimate, versions = board.prepare("host", host.prepare)
+            estimate, versions = execution.prepare(first, host.prepare, progress=board.preview)
         with ThreadPoolExecutor(max_workers=settings.limits().preparation) as pool:
             prepared = list(pool.map(collect, selected))
-    board.record_preparation(plan)
 
     blocked = [i for i in prepared if i.guest.fresh_preview and not i.receipt]
     if blocked:

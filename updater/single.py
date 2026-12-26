@@ -46,8 +46,9 @@ def run(guests, name, *, on_confirm=None):
     try:
         result = review.gate(plan, selected)[name]
         with dashboard.Dashboard(plan, "PREPARING") as board:
-            estimate, receipt = board.prepare(name, preparation.preview, guest, plan["node"], result.snapshot)
-        board.record_preparation(plan)
+            estimate, receipt = execution.prepare(
+                plan["items"][0], preparation.preview, guest, plan["node"], result.snapshot,
+                progress=board.preview)
         confirmation.packages(estimate, bool(receipt))
         if not confirmation.confirm("Proceed?", default_yes=not result.findings):
             print("  Cancelled. No update started.")

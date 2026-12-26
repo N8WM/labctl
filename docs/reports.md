@@ -40,8 +40,9 @@ uncommitted edits. Treat the raw output as sensitive, untrusted data.
 Use `labctl history web --json` to compare `preparation_seconds` (the package
 preview, including any refresh) with `duration_seconds` (execution including
 preflight and verification). Both exclude time waiting for confirmation.
-Preparation is per target, so overlapping previews can add up to more than
-the elapsed time. Older records omit the preparation field.
+Preparation measures each target’s preview call, excluding time queued
+for a worker and dashboard updates. Overlapping previews can add up to
+more than the elapsed time. Older records omit the preparation field.
 
 History shows job duration (including preflight) and the last recorded
 runner stage when available. A dispatch means the runner reached the handoff.

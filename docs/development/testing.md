@@ -24,7 +24,7 @@ suite and repeat the full command after fixing it.
 | Site capture rules | Exercise inheritance, unsafe files and exclusions in `tests/capture_policy.py` and retained site files in `tests/uninstall.py` |
 | Guest footprint | Check schema errors, alternate layouts and standalone helpers in `tests/footprint.py`, and archive contents in `tests/releases.py` |
 | Planning and inventory | Disabled, stopped, mismatched and unavailable targets in `tests/planning.py` |
-| Preparation and execution | Invalid receipts, uncertain completion and no double dispatch in `tests/preparation.py`, `tests/adapters.py` and `tests/execution.py` |
+| Preparation and execution | Use a simulated clock to separate per-target preview time from rendering and approval in `tests/batch.py`. Check invalid receipts, uncertain completion and no double dispatch in `tests/preparation.py`, `tests/adapters.py` and `tests/execution.py` |
 | Output and results | Check file and pipe output in `tests/cli_output.py` and single dispatch across detach and reattach in `tests/sessions.py`. Also check narrow terminals, historical records and missing evidence. |
 | Installation and updates | Confirmation, permissions, attestation failures, activation and rollback in `tests/install.py` and `tests/releases.py` |
 | Documentation | Resolve relative links and fragments, parse examples and check that packaged files include linked guides |

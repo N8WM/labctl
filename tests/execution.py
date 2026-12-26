@@ -42,6 +42,18 @@ class BatchTests(unittest.TestCase):
             emit=lambda name,data:self.output.append((name,data)),
             stop_requested=lambda:self.stop, workers=workers, resources=refresh or (lambda:self.rows))
 
+    def test_preview_timing_without_display_and_on_error(self):
+        row = dict(name="host")
+        probe = Mock(side_effect=[({"upgraded": 0}, {}), ValueError("failed")])
+        with patch.object(execution, "time") as clock:
+            clock.monotonic.side_effect = [10, 11.23456, 30, 34]
+            self.assertEqual(execution.prepare(row, probe), ({"upgraded": 0}, {}))
+            self.assertEqual(row["preparation_seconds"], 1.235)
+            with self.assertRaisesRegex(ValueError, "failed"):
+                execution.prepare(row, probe)
+        self.assertEqual(row["preparation_seconds"], 4)
+        self.assertEqual(probe.call_count, 2)
+
     def test_power_not_autostart(self):
         for onboot in (0,1):
             for state in ("running","stopped"):

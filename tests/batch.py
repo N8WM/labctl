@@ -174,6 +174,42 @@ class GuestBatch(unittest.TestCase):
         self.stream.assert_not_called()
         self.upgrade.assert_not_called()
 
+    def test_parallel_timings_ignore_display_and_confirmation(self):
+        from threading import local
+        self.combined()
+        clock = local()
+        together = Barrier(3)
+        durations = {"host": 1, "one": 2, "two": 3, "three": 4}
+
+        def advance(seconds):
+            clock.now = getattr(clock, "now", 0) + seconds
+
+        def estimate(guest, *args):
+            together.wait(timeout=5)
+            advance(durations[guest.name])
+            if guest.name == "two":
+                raise ValueError("cached estimate unavailable")
+            return ZERO, TOKEN if guest.fresh_preview else None
+
+        def prepare_host():
+            advance(durations["host"])
+            return ZERO, {}
+
+        self.prepare.side_effect = prepare_host
+        self.stream.side_effect = lambda *args: advance(7) or 0
+        self.answer.side_effect = lambda prompt: advance(120) or "y"
+        with patch.object(execution, "time") as timer, \
+                patch.object(preparation, "_estimate", side_effect=estimate), \
+                patch.object(preparation.dashboard.Dashboard, "preview",
+                             side_effect=lambda *args: advance(10)):
+            timer.monotonic.side_effect = lambda: getattr(clock, "now", 0)
+            self.assertEqual(self.invoke(), 0)
+        rows = self.records()
+        self.assertEqual({n: r["preparation_seconds"] for n, r in rows.items()}, durations)
+        self.assertEqual(rows["host"]["duration_seconds"], 7)
+        for name in ("one", "two", "three"):
+            self.assertEqual(rows[name]["duration_seconds"], 0)
+
     def test_combined_failed_preparation(self):
         self.combined()
         self.fresh.side_effect = ValueError("fixture")

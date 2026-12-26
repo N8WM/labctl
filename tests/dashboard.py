@@ -119,8 +119,10 @@ class DashboardTests(unittest.TestCase):
 
     def test_preparation_counts(self):
         board = ui.Dashboard(plan(), "PREPARING")
-        self.assertEqual(board.prepare("host", lambda: ({"upgraded":0},{}))[0]["upgraded"],0)
-        board.prepare("document-app",lambda: ({"error":"unverified"},None))
+        board.preview("host")
+        board.preview("host", {"upgraded": 0})
+        board.preview("document-app")
+        board.preview("document-app", {"error": "unverified"})
         lines = board.frame(80,24)
         self.assertIn("UPGRADES",lines[1])
         self.assertTrue(lines[2].endswith(" 0"))
