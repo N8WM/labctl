@@ -15,6 +15,13 @@ from scripts import install as site, monitoring
 from updater.transports import TransportError
 
 
+REAL_UNIT_STATE = site.unit_state
+
+
+def units(active):
+    return active, dict(ActiveState="active" if active else "inactive"), dict(ActiveState="inactive")
+
+
 class Rounds(unittest.TestCase):
     def setUp(self):
         base = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
@@ -119,7 +126,7 @@ class Rounds(unittest.TestCase):
     def test_invalid_settings_block_enable_but_allow_repair(self):
         with patch.object(m.settings, "limits", side_effect=ValueError("invalid concurrency")), \
                 patch.object(monitoring, "configure", return_value=False) as configure, \
-                patch.object(monitoring, "inspect_units", return_value=(False, False)):
+                patch.object(monitoring, "inspect_status", return_value=units(False)):
             with self.assertRaisesRegex(ValueError, "invalid concurrency"):
                 self.command("enable")
             configure.assert_not_called()
@@ -186,7 +193,7 @@ class Rounds(unittest.TestCase):
             self.assertIsNone(m.next_time())
 
     def test_status(self):
-        with patch.object(monitoring, "inspect_units", return_value=(True, True)), patch.object(
+        with patch.object(monitoring, "inspect_status", return_value=units(True)), patch.object(
                 monitoring, "next_check", return_value=None):
             out = self.command("status")[1]
             self.assertIn("never", out)
@@ -198,12 +205,102 @@ class Rounds(unittest.TestCase):
             out = self.command("status")[1]
             self.assertIn("1 confirmed, 1 pending", out)
             self.assertIn(f"({data['duration']:.1f}s)", out)
-        with patch.object(monitoring, "inspect_units", return_value=(False, False)), patch.object(
+        with patch.object(monitoring, "inspect_status", return_value=units(False)), patch.object(
                 m, "load", return_value=dict(checked=1000, events=[])):
             out = self.command("status")[1]
             self.assertNotIn("Next check", out)
             self.assertNotIn("0.0s", out)
             self.assertIn("none", out)
+
+    def test_status_reports_failed_worker_even_with_recent_data(self):
+        self.cycle(web=True)
+        timer = site.BASE/"labctl-monitor.timer"
+        service, link = timer.with_suffix(".service"), site.BASE/"link"
+        def show(*args):
+            if "list-timers" in args:
+                return "[]"
+            self.assertIn("Result", args[-1])
+            if args[2] == service.name:
+                return "ActiveState=failed\nResult=timeout\nLoadState=loaded"
+            return "ActiveState=active\nLoadState=loaded\nActiveEnterTimestampMonotonic=1"
+        with patch.object(monitoring, "paths", return_value=(timer, service, link)), \
+                patch.object(site, "read", side_effect=show), \
+                patch.object(site, "unit_state", REAL_UNIT_STATE):
+            out = self.command("status")[1]
+        self.assertIn("Service failed (timeout)", out)
+        self.assertIn("journalctl", out)
+        self.mail.assert_not_called()
+
+    def test_stale_only_after_active_grace_period(self):
+        _, timer, worker = units(True)
+        data = dict(checked=None)
+        timer["ActiveEnterTimestampMonotonic"] = "1000000"
+        self.time.return_value = 10000
+        with patch.object(m.time, "monotonic", return_value=1200) as clock:
+            def warnings():
+                return " ".join(m.round_warnings(data, timer, worker))
+            self.assertFalse(warnings())
+            data["checked"] = 1
+            self.assertFalse(warnings())
+            clock.return_value += 1
+            self.assertIn("20 minutes", warnings())
+            data["checked"] = None
+            self.assertIn("20 minutes", warnings())
+            data["checked"] = 9999
+            self.assertFalse(warnings())
+            data["checked"] = 10001
+            self.assertIn("future", warnings())
+            data["checked"] = 1
+            timer["ActiveState"] = "inactive"
+            self.assertFalse(warnings())
+            timer["ActiveState"] = "failed"
+            self.assertEqual(warnings(), "Timer failed")
+
+    def test_incomplete_round_keeps_evidence_and_rotates(self):
+        from types import SimpleNamespace
+        guest = SimpleNamespace(name="web")
+        m.inventory.load.return_value = [guest]
+        self.cycle(http=False)
+        previous = m.load()
+        def plan(*args):
+            return dict(node="node", error="", items=[
+                dict(name="host", id=None, status="planned"),
+                dict(name="web", id=1, status="planned")])
+        self.plan.side_effect = plan
+        self.time.return_value += 300
+        with patch.object(m.settings, "limits", return_value=m.settings.Limits(health=1)), \
+                patch.object(m.checks.backoff, "expired", side_effect=[False, True, False, True]), \
+                patch.object(sys, "stderr", io.StringIO()) as log:
+            m.scheduled()
+            first = m.load()
+            self.assertIn("Deferred 1 of 2", log.getvalue())
+            self.assertEqual(first["checked"], previous["checked"])
+            self.assertEqual(first["duration"], previous["duration"])
+            self.assertEqual(first["partial"]["next"], "web")
+            self.assertEqual(len(first["events"]), 1)
+            self.mail.assert_called_once()
+            self.fetch.return_value = (0, b"")
+            m.scheduled()
+            self.fetch.assert_called_with(guest)
+            self.assertEqual(m.load()["events"], first["events"])
+            self.mail.assert_called_once()
+        with patch.object(monitoring, "inspect_status", return_value=units(True)), \
+                patch.object(monitoring, "next_check", return_value=None):
+            self.assertIn("Deferred 1 of 2", self.command("status")[1])
+            m.scheduled()
+            self.assertNotIn("partial", m.load())
+            self.assertNotIn("Deferred", self.command("status")[1])
+            self.assertEqual(m.load()["checked"], self.time.return_value)
+
+    def test_no_fabricated_failures_when_budget_exhausted(self):
+        with patch.object(m.checks.backoff, "expired", return_value=True), \
+                patch.object(sys, "stderr", io.StringIO()):
+            self.cycle(web=False)
+            self.cycle(web=False)
+        self.assertIsNone(m.load()["checked"])
+        self.assertEqual(m.load()["events"], [])
+        self.fetch.assert_not_called()
+        self.mail.assert_not_called()
 
     def test_shared_email_components(self):
         n = m.notifications

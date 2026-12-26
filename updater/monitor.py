@@ -58,7 +58,7 @@ def save(data):
     ownership.record(site.BASE, None, [path])
 
 
-def process(data, node, rows, now):
+def process(data, node, rows, now, *, partial=None):
     events = {tuple(item["key"]): item for item in data["events"]}
     changes = {}
     for row in rows:
@@ -79,7 +79,12 @@ def process(data, node, rows, now):
                 if not item["sent"]:
                     changes[key] = notifications.Issue(title(key), "check failed", progress=reason)
 
-    data.update(checked=now, events=list(events.values()))
+    if partial:
+        data["partial"] = partial
+    else:
+        data.pop("partial", None)
+        data["checked"] = now
+    data["events"] = list(events.values())
     save(data)
     if changes:
         notifications.send(notifications.monitoring(node, changes.values()))
@@ -92,7 +97,14 @@ def process(data, node, rows, now):
         save(data)
 
 
+# Leave room in the ten-minute unit for an in-flight probe (70s),
+# notification submission (10s), state writes and service overhead.
+DISPATCH_WINDOW = 8 * 60
+STALE_AFTER = 20 * 60
+
+
 def scheduled():
+    start = time.monotonic()
     try:
         with execution.deployment_guard(site.BASE), execution.exclusive(site.LOCK):
             session = sessions.snapshot()
@@ -102,15 +114,29 @@ def scheduled():
                 return
             settings.limits()
             data = load()
-            start = time.monotonic()
             guests = inventory.load(site.CONFIG)
             report = planner.plan(guests, [])
             if report["error"]:
                 raise ValueError(report["error"])
             rows = [row for row in report["items"] if row["status"] == "planned"]
-            checks.apply(report, guests, services=True)
-            data["duration"] = time.monotonic() - start
-            process(data, report["node"], rows, int(time.time()))
+            # Rotate the queue so slow probes cannot starve its tail.
+            resume = data.get("partial", {}).get("next")
+            offset = next((i for i, row in enumerate(rows) if row["name"] == resume), 0)
+            queue = rows[offset:] + rows[:offset]
+            checks.apply(dict(report, items=queue), guests, services=True,
+                         deadline=start + DISPATCH_WINDOW)
+            deferred = [row for row in queue if row.get("deferred")]
+            now = int(time.time())
+            partial = None
+            if deferred:
+                partial = dict(at=now, missed=len(deferred), total=len(queue),
+                               next=deferred[0]["name"])
+                print(f"Monitoring time budget reached. Deferred {len(deferred)} of {len(queue)} checks.",
+                      file=sys.stderr)
+            else:
+                data["duration"] = time.monotonic() - start
+            observed = [row for row in queue if not row.get("deferred")]
+            process(data, report["node"], observed, now, partial=partial)
     except execution.LockBusy:
         return
 
@@ -165,9 +191,34 @@ def notify(operation):
     return 0
 
 
+def round_warnings(data, timer, worker):
+    if timer["ActiveState"] == "failed":
+        yield "Timer failed"
+    if worker["ActiveState"] == "failed":
+        yield "Service failed" + (f" ({worker['Result']})" if worker.get("Result") else "")
+    if timer["ActiveState"] != "active":
+        return
+    partial = data.get("partial")
+    if partial:
+        when = datetime.fromtimestamp(partial["at"]).strftime("%Y-%m-%d %H:%M:%S")
+        yield f"{when} incomplete. Deferred {partial['missed']} of {partial['total']} checks"
+    # A newly enabled timer has a ten-minute initial delay. Never infer a
+    # missed first check from a previous boot or disabled interval.
+    stamp = timer.get("ActiveEnterTimestampMonotonic", "")
+    uptime = time.monotonic()
+    started = int(stamp) / 1_000_000 if stamp.isdecimal() else 0
+    checked = data.get("checked")
+    if checked and checked > time.time():
+        yield "Last check timestamp is in the future"
+    elif (0 < started <= uptime - STALE_AFTER
+          and (not checked or time.time() - checked >= STALE_AFTER)):
+        yield "No complete check for at least 20 minutes. Maintenance can skip rounds"
+
+
 def status():
     data = load()
-    enabled, active = monitoring.inspect_units()
+    enabled, info, worker = monitoring.inspect_status()
+    active = info["ActiveState"] == "active"
     timer = ("enabled" if enabled else "disabled") + (" (active)" if active else " (inactive)")
     print(terminal.field("Timer", timer, warning=enabled != active))
     try:
@@ -182,6 +233,11 @@ def status():
     print(terminal.field("Last check", last))
     if active:
         print(terminal.field("Next check", next_time() or "unavailable"))
+    warnings = list(round_warnings(data, info, worker))
+    for warning in warnings:
+        print(terminal.field("Monitor", warning, warning=True))
+    if warnings:
+        print(terminal.field("Logs", "journalctl -u labctl-monitor.service"))
     if not data["checked"] and not data["events"]:
         return 0
     down = sum(item["confirmed"] for item in data["events"])

@@ -23,7 +23,7 @@ commands as root on the Proxmox host.
 | --- | --- |
 | Send one test email without changing monitoring | `labctl monitor test` |
 | Start scheduled checks | `labctl monitor enable` |
-| See the schedule and unresolved incidents | `labctl monitor status` |
+| Check for missed rounds and unresolved incidents | `labctl monitor status` |
 | Stop scheduled checks and keep incident history | `labctl monitor disable` |
 
 Enabling monitoring validates [concurrency settings](configuration.md#concurrency)
@@ -60,13 +60,29 @@ already running, wait for it to finish before starting maintenance.
   either an outage or a recovery. Manual and maintenance checks have
   independent results and never change scheduled alert state.
 
-Status shows the last completed check, its duration when recorded, the
-next time systemd reports and separate counts for pending and confirmed
-failures. An unavailable schedule is never estimated. For missed rounds or
-mail errors, inspect
-`journalctl -u labctl-monitor.service`. Use `labctl monitor disable` before
-planned work outside Labctl. This stops the timer and keeps outage state
-for the next enable. See [installation and removal](install.md#scheduled-monitoring)
+### Check the monitor
+
+Run `labctl monitor status` to see the last complete round, next scheduled
+check and open incidents. An active timer alone does not confirm that the
+service ran successfully. If you see a warning, inspect
+`journalctl -u labctl-monitor.service`.
+
+| Warning | What to check |
+| --- | --- |
+| Timer or service failed | Look for a systemd timeout, configuration error or failed mail submission. |
+| No complete check for 20 minutes | Check for ongoing maintenance or repeated skips. The timer must have been active for at least 20 minutes before this warning appears. |
+| Incomplete round | Check for slow targets or a low [health concurrency limit](configuration.md#concurrency). |
+
+After eight minutes Labctl stops starting probes so running probes can
+finish and results can be saved before the ten-minute timeout. Completed
+observations still count. Deferred targets keep their previous incident
+state and the next round starts with the first deferred target if still
+eligible. **Last check** stays at the last complete round.
+
+These warnings appear on request. They do not send email. An unavailable
+schedule is never estimated. Use `labctl monitor disable` before planned
+work outside Labctl. This stops the timer and keeps outage state for the
+next enable. See [installation and removal](install.md#scheduled-monitoring)
 for file locations and rollback behavior.
 
 ## Preflights

@@ -111,7 +111,7 @@ def apply(report, guests, *, services=False, progress=None, deadline=None):
 
     def run(row):
         if deadline is not None and backoff.expired(deadline):
-            row.update(status="unknown", detail="health check window elapsed")
+            row.update(status="unknown", detail="health check window elapsed", deferred=True)
             return
         if progress:
             progress(row["name"], "checking")
