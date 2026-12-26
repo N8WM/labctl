@@ -40,7 +40,7 @@ def read(*argv):
 
 def unit_state(unit):
     result = read("systemctl", "show", unit.name, "--property=ActiveState,FragmentPath,"
-                  "DropInPaths,UnitFileState,Job,LoadState")
+                  "DropInPaths,UnitFileState,Job,LoadState,Result,ActiveEnterTimestampMonotonic")
     data = dict(line.split("=", 1) for line in result.splitlines() if "=" in line)
     if (not data.get("ActiveState") or data.get("Job")
             or data.get("LoadState") not in ("loaded", "not-found")):

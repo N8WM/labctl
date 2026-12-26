@@ -20,7 +20,7 @@ def verified(path, records):
     return bool(stamp and stamp == ownership.fingerprint(path))
 
 
-def inspect_units():
+def inspect_status():
     timer, service, link = paths()
     for path in (timer, service, link):
         ownership.safe_parent(path)
@@ -40,6 +40,11 @@ def inspect_units():
     if (info["ActiveState"] not in ("inactive", "failed", "active")
             or info.get("UnitFileState") not in (("enabled",) if enabled else ("disabled", "", None))):
         raise ValueError("Review monitor timer state")
+    return enabled, info, worker
+
+
+def inspect_units():
+    enabled, info, _ = inspect_status()
     return enabled, info["ActiveState"] == "active"
 
 
