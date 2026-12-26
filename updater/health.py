@@ -7,6 +7,7 @@ from . import footprint, transports, trust
 from .paths import MIRROR
 # Exit codes belong to this adapter. Never interpret a service's own exit
 # status as an absent check. Open once and execute the same verified inode.
+PROBE_TIMEOUT = 70
 HOST_HEALTH = "/usr/local/bin/health"
 SCRIPT = trust.PARENTS + """
 import subprocess, sys
@@ -72,7 +73,7 @@ def fetch(guest):
     argv = command(guest, "check")
     if guest is not None:
         argv = transports.command(guest, argv, 60)
-    proc = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=70)
+    proc = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True, timeout=PROBE_TIMEOUT)
     if guest is None:
         return proc.returncode, proc.stdout
     return transports.result(guest, proc)

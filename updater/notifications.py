@@ -5,6 +5,9 @@ from html import escape
 import subprocess
 
 
+SEND_TIMEOUT = 10
+
+
 @dataclass(frozen=True)
 class Issue:
     name: str
@@ -113,4 +116,4 @@ def render(subject, label, summary, command, issues, error=""):
 
 def send(mail):
     subprocess.run(["/usr/sbin/sendmail", "-i", "root"], input=mail.as_bytes(),
-                   check=True, timeout=10)
+                   check=True, timeout=SEND_TIMEOUT)

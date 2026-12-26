@@ -256,6 +256,36 @@ class Rounds(unittest.TestCase):
             timer["ActiveState"] = "failed"
             self.assertEqual(warnings(), "Timer failed")
 
+    def test_rollback_completion_supersedes_partial_round(self):
+        partial = dict(at=900, missed=1, total=2, next="web")
+        data = dict(checked=1000, partial=partial)
+        _, timer, worker = units(True)
+        self.assertIsNone(m.current_partial(data))
+        self.assertNotIn("Deferred", " ".join(m.round_warnings(data, timer, worker)))
+        data["checked"] = None
+        self.assertEqual(m.current_partial(data), partial)
+
+    def test_unusable_timer_start_never_implies_a_missed_check(self):
+        _, timer, worker = units(True)
+        with patch.object(m.time, "monotonic", return_value=2000):
+            for stamp in ("", "invalid", "0", "3000000000"):
+                with self.subTest(stamp=stamp):
+                    timer["ActiveEnterTimestampMonotonic"] = stamp
+                    warnings = list(m.round_warnings({}, timer, worker))
+                    self.assertEqual(len(warnings), 1)
+                    self.assertIn("start time unavailable", warnings[0])
+
+    def test_dispatch_budget_fits_service_timeout(self):
+        from configparser import ConfigParser
+        unit = ConfigParser()
+        unit.read(ROOT / "systemd/labctl-monitor.service")
+        timeout = unit["Service"]["TimeoutStartSec"]
+        seconds = int(timeout[:-3]) * 60 if timeout.endswith("min") else int(timeout.removesuffix("s"))
+        self.assertEqual(seconds, m.UNIT_TIMEOUT)
+        self.assertGreater(m.DISPATCH_WINDOW, 0)
+        self.assertLess(m.DISPATCH_WINDOW + health.PROBE_TIMEOUT +
+                        m.notifications.SEND_TIMEOUT, m.UNIT_TIMEOUT)
+
     def test_incomplete_round_keeps_evidence_and_rotates(self):
         from types import SimpleNamespace
         guest = SimpleNamespace(name="web")

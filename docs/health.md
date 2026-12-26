@@ -71,6 +71,7 @@ service ran successfully. If you see a warning, inspect
 | --- | --- |
 | Timer or service failed | Look for a systemd timeout, configuration error or failed mail submission. |
 | No complete check for 20 minutes | Check for ongoing maintenance or repeated skips. The timer must have been active for at least 20 minutes before this warning appears. |
+| Timer start time unavailable | Compare **Last check** with the service journal. Labctl cannot tell how long the timer has been active. |
 | Incomplete round | Check for slow targets or a low [health concurrency limit](configuration.md#concurrency). |
 
 After eight minutes Labctl stops starting probes so running probes can
