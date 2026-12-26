@@ -87,22 +87,13 @@ class Dashboard:
                 if self.rows[name].state == "updating":
                     self.dirty.add(name)
 
-    def prepare(self, name, probe, *args):
-        self.set(name, "checking")
-        result = probe(*args)
-        estimate = result[0]
-        if "error" in estimate:
+    def preview(self, name, estimate=None):
+        if estimate is None:
+            self.set(name, "checking")
+        elif "error" in estimate:
             self.set(name, "unavailable")
         else:
             self.set(name, "ready", value=str(estimate["upgraded"]))
-        return result
-
-    def record_preparation(self, plan):
-        """Copy completed timings after all probes join, before confirmation."""
-        for item in plan["items"]:
-            elapsed = self.rows[item["name"]].duration
-            if elapsed is not None:
-                item["preparation_seconds"] = round(elapsed, 3)
 
     def frame(self, width, height=None):
         with self.lock:
