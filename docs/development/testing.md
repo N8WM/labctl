@@ -48,6 +48,35 @@ and regular administrator setup, cancellation, repeat installation,
 configuration preservation and [rollback](../updates.md#roll-back).
 Verify the previous revision before approving any switch.
 
+## Installer validation
+
+The installer currently runs the full suite before checking the staged
+command against the host. Rollback checks the previous command against
+the current site configuration without running the suite.
+
+For [#86](https://github.com/N8WM/labctl/issues/86), the proposed split
+keeps failures that depend on the deployment visible on the host.
+
+| Where | What to verify |
+| --- | --- |
+| CI and release workflow | Rebuild twice, compare archives and run every suite on the extracted package before attestation. Keep terminal timing and simulated fleet behavior here. |
+| Bootstrap | Verify release identity, provenance and archive safety before loading installer code. Keep privileged verification after elevation. |
+| Staged command | Check dependencies and revision. Load site settings and inventory or validate the disabled example on first install. Exercise status, boot history and recovery imports through the existing validation path. |
+| Activation and rollback | Retain locking, idle and ownership checks. Verify the public command and systemd target, repeat validation after switching and restore prior links on failure. |
+
+Only skip the suite when the privileged bootstrap explicitly identifies a
+verified upstream release. Local builds and releases from other repositories
+still need the suite. Older callers must default to full testing. Both local
+and downloaded builds pass a `verified` tuple to the installer, so its
+presence alone cannot distinguish them.
+
+Before changing the default, compare repeated root dry runs on the same
+disposable host with identical inputs. Time the suite and host checks
+separately. Cover older bootstraps, sudo elevation, invalid configuration,
+a bad revision and failed activation. Confirm failures identify the step
+and leave the previous command usable. Keep the unprivileged preview
+free of host changes.
+
 ## Test footprint changes
 
 Use temporary paths and simulated services, following `tests/install.py` and
