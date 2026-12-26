@@ -10,7 +10,7 @@ import tempfile
 import time
 
 from scripts import install as site, monitoring, ownership
-from . import checks, execution, inventory, notifications, planner, sessions, settings, terminal
+from . import checks, execution, health, inventory, notifications, planner, sessions, settings, terminal
 
 
 def observations(row):
@@ -97,10 +97,17 @@ def process(data, node, rows, now, *, partial=None):
         save(data)
 
 
-# Leave room in the ten-minute unit for an in-flight probe (70s),
-# notification submission (10s), state writes and service overhead.
-DISPATCH_WINDOW = 8 * 60
+# Reserve time for the last concurrent probes, one email and state writes.
+UNIT_TIMEOUT = 10 * 60
+DISPATCH_WINDOW = UNIT_TIMEOUT - health.PROBE_TIMEOUT - notifications.SEND_TIMEOUT - 40
 STALE_AFTER = 20 * 60
+
+
+def current_partial(data):
+    # Older releases preserve unknown fields when recording a complete round.
+    partial = data.get("partial")
+    if partial and partial["at"] >= (data.get("checked") or 0):
+        return partial
 
 
 def scheduled():
@@ -120,7 +127,7 @@ def scheduled():
                 raise ValueError(report["error"])
             rows = [row for row in report["items"] if row["status"] == "planned"]
             # Rotate the queue so slow probes cannot starve its tail.
-            resume = data.get("partial", {}).get("next")
+            resume = (current_partial(data) or {}).get("next")
             offset = next((i for i, row in enumerate(rows) if row["name"] == resume), 0)
             queue = rows[offset:] + rows[:offset]
             checks.apply(dict(report, items=queue), guests, services=True,
@@ -198,7 +205,7 @@ def round_warnings(data, timer, worker):
         yield "Service failed" + (f" ({worker['Result']})" if worker.get("Result") else "")
     if timer["ActiveState"] != "active":
         return
-    partial = data.get("partial")
+    partial = current_partial(data)
     if partial:
         when = datetime.fromtimestamp(partial["at"]).strftime("%Y-%m-%d %H:%M:%S")
         yield f"{when} incomplete. Deferred {partial['missed']} of {partial['total']} checks"
@@ -210,7 +217,9 @@ def round_warnings(data, timer, worker):
     checked = data.get("checked")
     if checked and checked > time.time():
         yield "Last check timestamp is in the future"
-    elif (0 < started <= uptime - STALE_AFTER
+    elif not 0 < started <= uptime:
+        yield "Cannot assess missed checks. Timer start time unavailable"
+    elif (started <= uptime - STALE_AFTER
           and (not checked or time.time() - checked >= STALE_AFTER)):
         yield "No complete check for at least 20 minutes. Maintenance can skip rounds"
 
